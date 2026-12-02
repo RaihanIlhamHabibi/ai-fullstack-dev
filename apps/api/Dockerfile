@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------------------
-# Backend (Hono + Drizzle + better-sqlite3). Runs the TypeScript sources
+# Backend (Hono + Drizzle + Postgres). Runs the TypeScript sources
 # directly with `tsx`, matching the local dev workflow.
 # Build context is the repository root so the pnpm workspace resolves.
 # ---------------------------------------------------------------------------
@@ -31,13 +31,10 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
 COPY apps/api ./apps/api
 COPY dataset ./dataset
 
-# The SQLite file lives on a mounted volume so data survives restarts.
+# DATABASE_URL is injected at runtime.
 ENV NODE_ENV=production \
-    PORT=8787 \
-    DATABASE_PATH=/app/data/ats.db
-VOLUME ["/app/data"]
+    PORT=8787
 EXPOSE 8787
 
 WORKDIR /app/apps/api
-# Seed the two example jobs (idempotent) on first boot, then start the API.
-CMD ["sh", "-c", "pnpm seed && pnpm start"]
+CMD ["pnpm", "start"]

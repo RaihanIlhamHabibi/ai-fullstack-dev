@@ -16,7 +16,7 @@ Repo ini berbentuk **monorepo pnpm** dengan dua aplikasi:
 ```
 ats/
 ├─ apps/
-│  ├─ api/     # Backend: Hono + Drizzle ORM + SQLite + integrasi LLM
+│  ├─ api/     # Backend: Hono + Drizzle ORM + Postgres + integrasi LLM
 │  └─ web/     # Frontend: Next.js (App Router) + TypeScript + Tailwind
 ├─ dataset/    # jobs.json (2 lowongan) + cvs/ (8 CV PDF dummy)
 ├─ docker-compose.yml
@@ -47,9 +47,8 @@ cp .env.example .env
 #    LLM_PROVIDER=openrouter   + OPENROUTER_API_KEY=...    (model :free)
 #    LLM_PROVIDER=mock         (tanpa API key; hanya demo/test offline, bukan AI nyata)
 
-# 3. Terapkan migrasi + seed 2 lowongan & 8 kandidat dari dataset
-pnpm db:migrate          # membuat tabel di SQLite
-pnpm seed                # menambah 2 lowongan (kandidat dummy opsional, lihat di bawah)
+# 3. Isi DATABASE_URL dengan koneksi Postgres dan pastikan skema ATS tersedia.
+# Migrasi SQLite dan seed lama dinonaktifkan selama migrasi data.
 
 # 4. Jalankan backend + frontend sekaligus
 pnpm dev
@@ -64,18 +63,7 @@ pnpm dev
 > `LLM_PROVIDER=mock` hanya untuk demo/test offline. Pastikan `/api/health` menampilkan
 > `gemini/...` atau `openrouter/...` sebelum mendemokan analisis AI.
 
-Untuk ikut menganalisis 8 CV dummy dari dataset saat seeding:
-
-```bash
-SEED_CANDIDATES=true pnpm seed
-```
-
-Perintah `pnpm seed` membuat akun demo dari 8 CV dataset. Login menggunakan email
-`nama.depan.nama.belakang@example.com`; password awal adalah nama depan dalam huruf
-kecil (contoh: `sinta.maharani@example.com` / `sinta`). Kredensial ini sengaja hanya
-untuk dataset fiktif dan **tidak aman untuk data nyata**. Gunakan
-`SEED_CANDIDATES=true pnpm seed` jika ingin sekaligus mengimpor dan menganalisis PDF
-dataset sebagai lamaran kandidat.
+Seed lama dinonaktifkan. Data SQLite tidak dipindahkan otomatis ke Neon; impor demo yang aman dan hasil analisis sebelumnya masih perlu diselesaikan.
 
 ### 1b. Menjalankan dengan Docker
 
@@ -89,23 +77,16 @@ docker compose up --build
 
 Yang terjadi saat `docker compose up --build`:
 
-1. **api** dibangun dari `apps/api/Dockerfile`, menjalankan migrasi, melakukan seed
-   2 lowongan (idempoten), lalu menyalakan server Hono di port `8787`.
+1. **api** dibangun dari `apps/api/Dockerfile` dan mengakses Postgres melalui `DATABASE_URL`.
 2. **web** dibangun dari `apps/web/Dockerfile` (Next.js production build) dan
    mengakses API lewat jaringan internal Compose (`API_URL=http://api:8787`).
-3. Database SQLite disimpan pada **named volume** `ats-data` (`/app/data/ats.db`),
-   sehingga **data tetap ada setelah restart / rebuild**.
+3. Volume SQLite lama tidak dihapus, tetapi tidak lagi digunakan oleh API.
 
 **Rahasia tidak masuk ke image.** API key di-inject saat runtime lewat
 `env_file: .env` di `docker-compose.yml`, bukan ditulis ke Dockerfile/image.
 File `.env` juga dikecualikan oleh `.dockerignore`.
 
-Hentikan dan bersihkan (termasuk data persisten):
-
-```bash
-docker compose down          # stop container (data tetap tersimpan di volume)
-docker compose down -v       # stop + hapus volume (reset data)
-```
+Hentikan container dengan `docker compose down`. Ini tidak menghapus data Postgres.
 
 ### 1c. Perintah lain
 
@@ -127,7 +108,7 @@ pnpm db:generate   # generate migrasi baru dari perubahan schema Drizzle
 | Frontend    | Next.js 16 (App Router, Server Components), React 19, TypeScript, Tailwind CSS v4 |
 | Backend     | Hono + `@hono/node-server`, TypeScript (dijalankan via `tsx`) |
 | Validasi    | Zod v4 (`@hono/zod-validator` untuk request, schema terpisah untuk output LLM) |
-| Database    | SQLite (`better-sqlite3`) + Drizzle ORM (migrasi via drizzle-kit) |
+| Database    | Postgres (Neon) + Drizzle ORM |
 | Ekstraksi PDF | `unpdf`                                                   |
 | LLM         | Google Gemini 3.5 Flash-Lite (structured output), OpenRouter, atau `mock` (offline) |
 
@@ -135,7 +116,7 @@ pnpm db:generate   # generate migrasi baru dari perubahan schema Drizzle
 
 ```
 app.ts              # rakit Hono: CORS, logger, onError, mount router
-index.ts            # bootstrap: env, migrasi, pilih provider LLM, serve
+index.ts            # bootstrap: env, Postgres, pilih provider LLM, serve
 env.ts              # validasi environment dengan Zod + pemeriksaan konfigurasi provider
 routes/jobs.ts      # GET/POST /api/jobs, GET /:id, GET /:id/candidates, POST /:id/apply
 routes/candidates.ts# GET /:id, PATCH /:id/status, POST /:id/reanalyze
@@ -223,10 +204,7 @@ menampilkan skor/verdict.
   dan API key tidak pernah menyentuh browser. Trade-off: butuh konfigurasi workspace,
   tapi ini mencerminkan pemisahan production yang nyata.
 
-- **SQLite + Drizzle (bukan Postgres).** SQLite tanpa server membuat repo benar-benar
-  _runnable_ dengan satu perintah dan mudah di-Docker. Drizzle memberi schema type-safe
-  + migrasi SQL. Trade-off: kurang cocok untuk konkurensi tulis tinggi; mudah dipindah ke
-  Postgres dengan mengubah driver Drizzle bila dibutuhkan.
+- **Postgres + Drizzle.** API menggunakan Neon melalui `DATABASE_URL`. Skema ATS dikelola secara eksplisit; data SQLite lama tidak dipindahkan otomatis.
 
 - **Analisis asinkron (fire-and-forget) + polling.** Mengembalikan respons `201` segera
   setelah unggah membuat UX terasa cepat; frontend melakukan auto-refresh saat status
@@ -267,8 +245,7 @@ menampilkan skor/verdict.
 
 ## 4. Yang Belum Selesai / Batasan
 
-- **Tanpa autentikasi/otorisasi.** Antarmuka HR bersifat terbuka (tidak ada login).
-  Untuk produksi perlu auth (mis. sesi/SSO) dan proteksi route `/hr/*`.
+- **Migrasi demo belum selesai.** Akun dan lamaran dari SQLite belum diimpor; seed lama dinonaktifkan.
 - **Belum ada job queue persisten.** Analisis asinkron berjalan dalam proses yang sama;
   belum ada retry otomatis lintas-restart atau pembatasan konkurensi berjenjang.
 - **Belum ada manajemen/edit lowongan penuh.** Lowongan hanya bisa dibuat dan dilihat;
@@ -278,12 +255,7 @@ menampilkan skor/verdict.
 - **Belum ada paginasi/pencarian** pada daftar kandidat dan lowongan (cukup untuk dataset ini).
 - **Belum ada penyimpanan berkas CV asli.** Yang disimpan hanya teks hasil ekstraksi
   (bukan PDF mentah), sehingga HR belum bisa mengunduh CV asli.
-- **Docker sudah diverifikasi.** `docker compose build` berhasil, dan smoke test dengan
-  provider `mock` mengonfirmasi API health check serta halaman web merespons HTTP 200.
-  Compose menggunakan named volume untuk database dan menginjeksikan API key saat runtime.
-  Smoke test tersebut memvalidasi container/API, bukan panggilan ke provider LLM nyata;
-  analisis AI nyata memerlukan API key Gemini atau OpenRouter di `.env`.
-- **Postgres belum disiapkan sebagai opsi resmi** (walau skema & Drizzle memudahkan migrasi).
+- **Docker Postgres belum diverifikasi** setelah migrasi. Compose memasok `DATABASE_URL` saat runtime.
 
 ---
 

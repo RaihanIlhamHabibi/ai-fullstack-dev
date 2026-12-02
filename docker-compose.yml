@@ -1,7 +1,7 @@
 # =============================================================================
 # ATS AI Fullstack - run everything with:  docker compose up --build
 #
-# - api : Hono backend + SQLite (data persisted in the `ats-data` volume)
+# - api : Hono backend + Postgres (DATABASE_URL supplied through .env)
 # - web : Next.js frontend, reaches the API over the internal network
 #
 # Secrets (e.g. GEMINI_API_KEY) are injected at RUNTIME via `env_file`/env and
@@ -18,11 +18,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "8787"
-      # Persisted on the named volume below (survives restarts / rebuilds).
-      DATABASE_PATH: /app/data/ats.db
       CORS_ORIGIN: "*"
-    volumes:
-      - ats-data:/app/data
     ports:
       - "8787:8787"
     restart: unless-stopped

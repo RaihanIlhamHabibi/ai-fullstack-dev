@@ -1,14 +1,9 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
-import { createDb, migrateDb } from './db/index.js';
+import { createDb } from './db/index.js';
 import { env } from './env.js';
 import { analyzeCandidate, type AnalysisDeps } from './services/analyze.js';
 import { createAvailableLlmProvider } from './services/llm/index.js';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationsFolder = path.resolve(here, '../drizzle');
 
 const llmConfig = {
   provider: env.LLM_PROVIDER,
@@ -19,8 +14,7 @@ const llmConfig = {
   openrouterBaseUrl: env.OPENROUTER_BASE_URL,
 } as const;
 
-const { db, sqlite } = createDb(env.DATABASE_PATH);
-migrateDb(db, migrationsFolder);
+const { db, pool } = createDb(env.DATABASE_URL);
 
 const llm = createAvailableLlmProvider(llmConfig);
 if (llm.name.includes('(not configured)')) {
@@ -45,14 +39,13 @@ const app = createApp({
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`[api] listening on http://localhost:${info.port}`);
-  console.log(`[api] llm=${llm.name} db=${env.DATABASE_PATH}`);
+  console.log(`[api] llm=${llm.name} db=postgres`);
 });
 
 function shutdown(signal: string): void {
   console.log(`[api] ${signal} received, shutting down...`);
   server.close(() => {
-    sqlite.close();
-    process.exit(0);
+    void pool.end().finally(() => process.exit(0));
   });
 }
 

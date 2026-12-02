@@ -15,7 +15,7 @@ loadEnv({ path: path.resolve(here, '../.env'), quiet: true });
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(8787),
-  DATABASE_PATH: z.string().min(1).default('./data/ats.db'),
+  DATABASE_URL: z.string().default(''),
   CORS_ORIGIN: z.string().default('*'),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
 

@@ -1,11 +1,11 @@
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  dialect: 'sqlite',
-  schema: './src/db/schema.ts',
-  out: './drizzle',
+  dialect: 'postgresql',
+  schema: './src/db/postgres-schema.ts',
+  out: './drizzle-postgres',
   dbCredentials: {
-    url: process.env.DATABASE_PATH ?? './data/ats.db',
+    url: process.env.DATABASE_URL ?? '',
   },
   strict: true,
   verbose: true,

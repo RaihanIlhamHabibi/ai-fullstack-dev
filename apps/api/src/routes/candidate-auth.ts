@@ -69,7 +69,7 @@ export async function getAuthenticatedAccount(db: Db, cookieHeader: string | und
     if (!session) return null;
 
     const [account] = await db
-      .select({ email: candidateAccounts.email, name: candidateAccounts.name })
+      .select({ email: candidateAccounts.email, name: candidateAccounts.name, isDemo: candidateAccounts.isDemo })
       .from(candidateAccounts)
       .where(eq(candidateAccounts.email, session.email));
     if (process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com')) return null;
@@ -147,7 +147,7 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
       })
       .from(candidates)
       .innerJoin(jobs, eq(candidates.jobId, jobs.id))
-      .where(eq(candidates.email, account.email))
+      .where(and(eq(candidates.email, account.email), eq(candidates.isDemo, account.isDemo), eq(jobs.isDemo, account.isDemo)))
       .orderBy(desc(candidates.createdAt));
 
     return c.json({

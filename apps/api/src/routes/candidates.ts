@@ -116,9 +116,9 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
         .update(candidates)
         .set({ analysisStatus: 'pending', analysisError: null, updatedAt: new Date() })
         .where(and(eq(candidates.id, id), eq(candidates.analysisStatus, 'failed')))
-        .run();
+        .returning({ id: candidates.id });
 
-      if (update.changes === 0) {
+      if (update.length === 0) {
         throw new ConflictError('Analisis ulang hanya tersedia jika analisis sebelumnya gagal.');
       }
 

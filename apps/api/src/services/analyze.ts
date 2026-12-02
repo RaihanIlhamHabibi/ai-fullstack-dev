@@ -115,8 +115,8 @@ export async function analyzeCandidate(
       .filter((row): row is NonNullable<typeof row> => row !== null);
 
     // Persist atomically: result fields + per-requirement verdicts.
-    db.transaction((tx) => {
-      tx.update(candidates)
+    await db.transaction(async (tx) => {
+      await tx.update(candidates)
         .set({
           score: result.score,
           summary: result.summary,
@@ -126,15 +126,13 @@ export async function analyzeCandidate(
           analyzedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(candidates.id, candidateId))
-        .run();
+        .where(eq(candidates.id, candidateId));
 
-      tx.delete(requirementAnalyses)
-        .where(eq(requirementAnalyses.candidateId, candidateId))
-        .run();
+      await tx.delete(requirementAnalyses)
+        .where(eq(requirementAnalyses.candidateId, candidateId));
 
       if (rows.length > 0) {
-        tx.insert(requirementAnalyses).values(rows).run();
+        await tx.insert(requirementAnalyses).values(rows);
       }
     });
 

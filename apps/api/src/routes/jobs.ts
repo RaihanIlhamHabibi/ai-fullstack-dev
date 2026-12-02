@@ -69,8 +69,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       const body = c.req.valid('json');
       const jobId = crypto.randomUUID();
 
-      db.transaction((tx) => {
-        tx.insert(jobs)
+      await db.transaction(async (tx) => {
+        await tx.insert(jobs)
           .values({
             id: jobId,
             title: body.title,
@@ -78,9 +78,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
             responsibilities: body.responsibilities || null,
             additionalConditions: body.additionalConditions || null,
             benefits: body.benefits || null,
-          })
-          .run();
-        tx.insert(requirements)
+          });
+        await tx.insert(requirements)
           .values(
             body.requirements.map((r, position) => ({
               jobId,
@@ -88,8 +87,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
               type: r.type,
               position,
             })),
-          )
-          .run();
+          );
       });
 
       const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
@@ -220,7 +218,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       let analysisScheduled = false;
       try {
         const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
-        if (!job) throw new NotFoundError('Lowongan tidak ditemukan');
+        if (!job || job.isDemo !== account.isDemo) throw new NotFoundError('Lowongan tidak ditemukan');
 
         let body: Record<string, string | File>;
         try {
@@ -257,6 +255,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
           email: account.email,
           resumeFileName: file.name || 'cv.pdf',
           resumeText,
+          isDemo: account.isDemo,
           analysisStatus: 'pending',
         });
 
