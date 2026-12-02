@@ -18,6 +18,7 @@ export interface TestAppOptions {
   llm?: LlmProvider;
   maxRetries?: number;
   timeoutMs?: number;
+  authorizeHr?: (headers: Headers) => Promise<boolean>;
 }
 
 /** Build the app against a fresh in-memory SQLite DB (schema applied). */
@@ -33,7 +34,7 @@ export function makeTestApp(options: TestAppOptions = {}) {
     logger: silentLogger,
   };
 
-  const app = createApp({ db, analysis, logRequests: false });
+  const app = createApp({ db, analysis, logRequests: false, authorizeHr: options.authorizeHr ?? (async () => true) });
   return { app, db, analysis };
 }
 

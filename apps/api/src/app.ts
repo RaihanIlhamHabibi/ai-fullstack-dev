@@ -1,3 +1,4 @@
+import './env.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
@@ -6,6 +7,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ZodError } from 'zod';
 import type { Db } from './db/index.js';
 import { AppError } from './lib/errors.js';
+import { auth, HR_EMAIL } from './lib/hr-auth.js';
 import { createCandidateAuthRouter } from './routes/candidate-auth.js';
 import { createCandidatesRouter } from './routes/candidates.js';
 import { createJobsRouter } from './routes/jobs.js';
@@ -18,6 +20,7 @@ export interface AppOptions {
   secureCookies?: boolean;
   maxUploadBytes?: number;
   logRequests?: boolean;
+  authorizeHr?: (headers: Headers) => Promise<boolean>;
 }
 
 const DEFAULT_MAX_UPLOAD = 5 * 1024 * 1024;
@@ -47,6 +50,21 @@ export function createApp(options: AppOptions): Hono {
       time: new Date().toISOString(),
     }),
   );
+
+  app.use('/api/*', async (c, next) => {
+    const path = c.req.path;
+    const protectedRoute = path === '/api/candidates' || path.startsWith('/api/candidates/') ||
+      (c.req.method === 'POST' && (path === '/api/jobs' || path === '/api/jobs/')) ||
+      /^\/api\/jobs\/[^/]+\/candidates\/?$/.test(path);
+    if (!protectedRoute) return next();
+    const authorized = options.authorizeHr
+      ? await options.authorizeHr(c.req.raw.headers)
+      : (await auth.api.getSession({ headers: c.req.raw.headers }))?.user.email === HR_EMAIL;
+    if (!authorized) {
+      return c.json({ error: { message: 'Silakan login sebagai HR.', code: 'unauthorized' } }, 401);
+    }
+    return next();
+  });
 
   app.route(
     '/api/jobs',

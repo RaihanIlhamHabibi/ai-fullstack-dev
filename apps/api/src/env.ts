@@ -8,6 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Load variables from the repository root `.env` first, then let an app-local
 // `apps/api/.env` override it. Both files are optional: in Docker the values are
 // injected by docker-compose, so no file is needed at all.
+loadEnv({ path: path.resolve(here, '../../../.env.development.local'), quiet: true });
 loadEnv({ path: path.resolve(here, '../../../.env'), quiet: true });
 loadEnv({ path: path.resolve(here, '../.env'), quiet: true });
 
@@ -43,6 +44,7 @@ function parseEnv(source: NodeJS.ProcessEnv): Env {
 }
 
 export const env: Env = parseEnv(process.env);
+process.env.NODE_ENV ??= env.NODE_ENV;
 
 /** Fail fast with a clear message when the selected provider has no API key. */
 export function assertProviderConfigured(config: Env): void {

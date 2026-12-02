@@ -4,11 +4,13 @@ import { CreateJobForm } from '@/components/CreateJobForm';
 import { Card, EmptyState, ErrorState, PageHeading } from '@/components/ui';
 import { ApiError, getJobs } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { requireHrSession } from '@/lib/hr-session';
 import type { JobListItem } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HrJobsPage() {
+  await requireHrSession();
   let jobs: JobListItem[] = [];
   let loadError: string | null = null;
 

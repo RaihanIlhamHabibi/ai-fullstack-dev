@@ -15,6 +15,7 @@ import {
 import { ApiError, getJob, getJobCandidates } from '@/lib/api';
 import type { CandidateStatus } from '@/lib/types';
 import { cn } from '@/lib/cn';
+import { requireHrSession } from '@/lib/hr-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,7 @@ export default async function JobDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ status?: string }>;
 }) {
+  await requireHrSession();
   const { id } = await params;
   const { status: statusParam } = await searchParams;
   const status = parseStatus(statusParam);

@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import type {
   CandidateDetail,
   CandidateListItem,
@@ -26,7 +27,12 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...init, cache: 'no-store' });
+    const outgoingHeaders = new Headers(init.headers);
+    if (!outgoingHeaders.has('cookie')) {
+      const cookie = (await headers()).get('cookie');
+      if (cookie) outgoingHeaders.set('cookie', cookie);
+    }
+    response = await fetch(`${API_URL}${path}`, { ...init, headers: outgoingHeaders, cache: 'no-store' });
   } catch {
     throw new ApiError(
       'Tidak dapat terhubung ke server API. Pastikan backend (apps/api) sudah berjalan.',

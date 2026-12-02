@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Briefcase, ClipboardList, LayoutDashboard, LogIn } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { HrSignOut } from '@/components/HrLoginForm';
 
 const linkClass = (active: boolean) =>
   cn(
@@ -24,6 +25,7 @@ export function SiteNavigation({ hasCandidateSession }: { hasCandidateSession: b
         <Link href="/hr" className={linkClass(true)}>
           <LayoutDashboard className="h-4 w-4" /> Dashboard HR
         </Link>
+        {pathname !== '/hr/login' && <HrSignOut />}
       </nav>
     );
   }

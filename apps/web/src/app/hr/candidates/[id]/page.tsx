@@ -15,6 +15,7 @@ import {
 } from '@/components/ui';
 import { ApiError, getCandidate } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { requireHrSession } from '@/lib/hr-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export default async function CandidateDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireHrSession();
   const { id } = await params;
 
   try {
