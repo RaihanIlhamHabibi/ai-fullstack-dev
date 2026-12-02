@@ -52,6 +52,26 @@ export function createLlmProvider(config: LlmConfig): LlmProvider {
   }
 }
 
+export function createAvailableLlmProvider(config: LlmConfig): LlmProvider {
+  const missingKey = config.provider === 'gemini' && !config.geminiApiKey
+    ? 'GEMINI_API_KEY'
+    : config.provider === 'openrouter' && !config.openrouterApiKey
+      ? 'OPENROUTER_API_KEY'
+      : null;
+
+  if (!missingKey) return createLlmProvider(config);
+
+  return {
+    name: `${config.provider} (not configured)`,
+    async generate() {
+      throw new LlmError(`Analisis AI tidak tersedia: ${missingKey} belum dikonfigurasi.`, {
+        retryable: false,
+        code: 'provider_not_configured',
+      });
+    },
+  };
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Exponential backoff with jitter: 0.8s, 1.6s, 3.2s ... capped at ~8s. */

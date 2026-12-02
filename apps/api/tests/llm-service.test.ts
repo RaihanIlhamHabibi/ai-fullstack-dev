@@ -3,7 +3,7 @@ import { LlmError } from '../src/lib/errors.js';
 import { assertProviderConfigured, env } from '../src/env.js';
 import { createGeminiProvider } from '../src/services/llm/gemini.js';
 import { parseJsonLoose } from '../src/services/llm/http.js';
-import { analyzeResume } from '../src/services/llm/index.js';
+import { analyzeResume, createAvailableLlmProvider } from '../src/services/llm/index.js';
 import type { AnalyzeInput, LlmProvider } from '../src/services/llm/types.js';
 
 const input: AnalyzeInput = {
@@ -57,6 +57,29 @@ describe('LLM provider configuration', () => {
         OPENROUTER_API_KEY: '',
       }),
     ).not.toThrow();
+  });
+});
+
+describe('API availability without an AI key', () => {
+  it.each([
+    ['gemini', 'GEMINI_API_KEY'],
+    ['openrouter', 'OPENROUTER_API_KEY'],
+  ] as const)('keeps %s unavailable without using mock data', async (provider, key) => {
+    const llm = createAvailableLlmProvider({
+      provider,
+      geminiApiKey: '',
+      geminiModel: 'test-model',
+      openrouterApiKey: '',
+      openrouterModel: 'test-model',
+      openrouterBaseUrl: 'https://example.com',
+    });
+
+    expect(llm.name).toBe(`${provider} (not configured)`);
+    await expect(analyzeResume(llm, input, fastOptions)).rejects.toMatchObject({
+      message: expect.stringContaining(key),
+      code: 'provider_not_configured',
+      retryable: false,
+    });
   });
 });
 

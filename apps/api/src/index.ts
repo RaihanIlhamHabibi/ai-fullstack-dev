@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createDb, migrateDb } from './db/index.js';
-import { assertProviderConfigured, env } from './env.js';
+import { env } from './env.js';
 import { analyzeCandidate, type AnalysisDeps } from './services/analyze.js';
-import { createLlmProvider } from './services/llm/index.js';
+import { createAvailableLlmProvider } from './services/llm/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(here, '../drizzle');
@@ -19,12 +19,13 @@ const llmConfig = {
   openrouterBaseUrl: env.OPENROUTER_BASE_URL,
 } as const;
 
-assertProviderConfigured(env);
-
 const { db, sqlite } = createDb(env.DATABASE_PATH);
 migrateDb(db, migrationsFolder);
 
-const llm = createLlmProvider(llmConfig);
+const llm = createAvailableLlmProvider(llmConfig);
+if (llm.name.includes('(not configured)')) {
+  console.warn(`[api] ${llm.name}: analisis AI tidak tersedia sampai API key dikonfigurasi`);
+}
 const analysis: AnalysisDeps = {
   db,
   llm,
