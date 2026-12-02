@@ -263,8 +263,10 @@ menampilkan skor/verdict.
 - Login membuat cookie sesi `HttpOnly`, `SameSite=Lax`, dan `Secure` di production.
   Database hanya menyimpan hash token; sesi kedaluwarsa setelah 8 jam.
 - Halaman `/hr`, daftar kandidat, detail kandidat, perubahan status, analisis ulang,
-  dan unduhan PDF dilindungi di frontend **dan** API. Daftar/detail lowongan tetap
-  publik untuk portal kandidat.
+  dan unduhan PDF dilindungi di frontend **dan** API. Endpoint daftar/detail lowongan
+  dapat diakses publik oleh portal kandidat, tetapi halaman web `/jobs/[id]` meminta
+  sesi kandidat sebelum menampilkan detail dan formulir lamaran. Halaman status lamaran
+  hanya menampilkan data milik akun yang sedang login.
 - PDF lama yang tidak pernah disimpan tidak dapat dipulihkan dari teks ekstraksi.
   Jika kandidat dataset sudah ada tanpa berkas, `SEED_CANDIDATES=true pnpm seed`
   dapat mengisi berkas dari PDF dataset yang cocok.
@@ -343,6 +345,10 @@ menampilkan skor/verdict.
 
 - **Autentikasi HR masih minimal.** Saat ini hanya satu akun dari environment;
   belum ada pengelolaan banyak akun, role, MFA, atau pembatasan percobaan login.
+- **Proteksi submit lamaran hanya di halaman web.** Halaman detail dan formulir lamaran
+  meminta sesi kandidat, tetapi endpoint API `POST /api/jobs/:id/apply` belum memeriksa
+  sesi tersebut. Tambahkan pemeriksaan sesi di backend jika submit langsung ke API juga
+  harus dibatasi untuk akun kandidat.
 - **Belum ada job queue persisten.** Analisis asinkron memakai Vercel `waitUntil`;
   belum ada retry otomatis lintas-restart atau pembatasan konkurensi berjenjang.
 - **Belum ada manajemen/edit lowongan penuh.** Lowongan hanya bisa dibuat dan dilihat;
