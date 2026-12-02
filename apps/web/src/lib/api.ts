@@ -1,4 +1,5 @@
 import { headers } from 'next/headers';
+import { backend } from './backend';
 import type {
   CandidateDetail,
   CandidateListItem,
@@ -6,13 +7,6 @@ import type {
   JobDetail,
   JobListItem,
 } from './types';
-
-/**
- * Server-side API client. Only imported from React Server Components and route
- * handlers — never from `'use client'` modules — so `API_URL` stays on the
- * server and the browser never sees the backend address.
- */
-const API_URL = process.env.API_URL ?? 'http://localhost:8787';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -32,10 +26,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       const cookie = (await headers()).get('cookie');
       if (cookie) outgoingHeaders.set('cookie', cookie);
     }
-    response = await fetch(`${API_URL}${path}`, { ...init, headers: outgoingHeaders, cache: 'no-store' });
+    response = await backend.fetch(new Request(`http://localhost${path}`, { ...init, headers: outgoingHeaders, cache: 'no-store' }));
   } catch {
     throw new ApiError(
-      'Tidak dapat terhubung ke server API. Pastikan backend (apps/api) sudah berjalan.',
+      'Tidak dapat terhubung ke server API. Coba lagi nanti.',
       503,
     );
   }

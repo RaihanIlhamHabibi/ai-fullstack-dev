@@ -17,6 +17,7 @@ export interface AnalysisDeps {
   timeoutMs: number;
   maxRetries: number;
   logger?: Logger;
+  defer?: (work: Promise<void>) => void;
 }
 
 export interface AnalysisOutcome {
@@ -151,7 +152,14 @@ export async function analyzeCandidate(
  * CV responds immediately. Errors are already persisted on the candidate.
  */
 export function scheduleAnalysis(deps: AnalysisDeps, candidateId: string, onComplete?: () => void): void {
-  void analyzeCandidate(deps, candidateId).catch((error) => {
+  const work = analyzeCandidate(deps, candidateId).then(() => undefined).catch(async (error) => {
     deps.logger?.error?.(`[analysis] candidate=${candidateId} crashed`, error);
+    try {
+      await deps.db.update(candidates).set({ analysisStatus: 'failed', analysisError: 'Analisis tidak dapat diselesaikan. Coba analisis ulang.', updatedAt: new Date() }).where(eq(candidates.id, candidateId));
+    } catch (persistError) {
+      deps.logger?.error?.(`[analysis] candidate=${candidateId} could not persist failure`, persistError);
+    }
   }).finally(() => onComplete?.());
+  if (deps.defer) deps.defer(work);
+  else void work;
 }

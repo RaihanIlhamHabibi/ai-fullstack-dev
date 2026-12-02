@@ -10,6 +10,13 @@ loadEnv({ path: path.resolve(__dirname, '.env') });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  webpack(config) {
+    config.resolve.extensionAlias = {
+      ...config.resolve.extensionAlias,
+      '.js': ['.js', '.ts', '.tsx'],
+    };
+    return config;
+  },
   async headers() {
     return [{ source: '/:path*', headers: [
       { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -19,9 +26,6 @@ const nextConfig: NextConfig = {
       { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
     ] }];
   },
-  // The Hono API is reached server-side via the API_URL env var; the browser
-  // only ever talks to this app's own `/api/backend/*` proxy (see
-  // src/app/api/backend/[...path]/route.ts).
 };
 
 export default nextConfig;

@@ -44,7 +44,7 @@ function parseEnv(source: NodeJS.ProcessEnv): Env {
 }
 
 export const env: Env = parseEnv(process.env);
-process.env.NODE_ENV ??= env.NODE_ENV;
+if (!process.env.NODE_ENV) Object.assign(process.env, { NODE_ENV: env.NODE_ENV });
 
 /** Fail fast with a clear message when the selected provider has no API key. */
 export function assertProviderConfigured(config: Env): void {

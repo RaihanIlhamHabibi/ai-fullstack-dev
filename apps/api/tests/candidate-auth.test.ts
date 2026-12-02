@@ -100,12 +100,12 @@ describe('candidate demo login', () => {
     expect(blocked.status).toBe(404);
   });
 
-  it('blocks demo accounts and existing demo sessions in production', async () => {
+  it('allows explicitly marked demo accounts and existing sessions in production', async () => {
     const previous = process.env.NODE_ENV;
     try {
       const { app, db } = await makeTestApp();
       await db.insert(candidateAccounts).values({
-        email: 'demo@example.com', name: 'Demo User', passwordHash: hashPassword('demo'),
+        email: 'demo@example.com', name: 'Demo User', passwordHash: hashPassword('demo'), isDemo: true,
       });
       const login = () => app.request('/api/candidate-auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -114,6 +114,25 @@ describe('candidate demo login', () => {
       const existingSession = await login();
       expect(existingSession.status).toBe(200);
       const cookie = existingSession.headers.get('set-cookie')!.split(';', 1)[0]!;
+      process.env.NODE_ENV = 'production';
+      expect((await login()).status).toBe(200);
+      expect((await app.request('/api/candidate-auth/me', { headers: { cookie } })).status).toBe(200);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('continues blocking unmarked example accounts and their existing sessions in production', async () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      const { app, db } = await makeTestApp();
+      await db.insert(candidateAccounts).values({ email: 'unmarked@example.com', name: 'Unmarked', passwordHash: hashPassword('test') });
+      const login = () => app.request('/api/candidate-auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'unmarked@example.com', password: 'test' }),
+      });
+      const session = await login();
+      const cookie = session.headers.get('set-cookie')!.split(';', 1)[0]!;
       process.env.NODE_ENV = 'production';
       expect((await login()).status).toBe(401);
       expect((await app.request('/api/candidate-auth/me', { headers: { cookie } })).status).toBe(401);

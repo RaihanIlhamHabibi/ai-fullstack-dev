@@ -5,7 +5,7 @@ import { CheckCircle2, Loader2, Upload } from 'lucide-react';
 import { requestJson } from '@/lib/http';
 import { btn, inputClass, labelClass } from './styles';
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 export function ApplyForm({
   jobId,
@@ -38,7 +38,7 @@ export function ApplyForm({
       return;
     }
     if (file.size > MAX_BYTES) {
-      setError('Ukuran file melebihi batas 5MB.');
+      setError('Ukuran file melebihi batas 4MB.');
       setFileName(null);
       event.target.value = '';
       return;
@@ -141,7 +141,7 @@ export function ApplyForm({
             onChange={onFileChange}
           />
           <p className="mt-1.5 text-xs text-slate-400">
-            Hanya PDF berbasis teks (bukan hasil scan), maksimal 5MB.
+            Hanya PDF berbasis teks (bukan hasil scan), maksimal 4MB.
           </p>
         </div>
       </div>

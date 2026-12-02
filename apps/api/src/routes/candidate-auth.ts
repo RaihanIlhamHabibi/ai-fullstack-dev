@@ -72,7 +72,7 @@ export async function getAuthenticatedAccount(db: Db, cookieHeader: string | und
       .select({ email: candidateAccounts.email, name: candidateAccounts.name, isDemo: candidateAccounts.isDemo })
       .from(candidateAccounts)
       .where(eq(candidateAccounts.email, session.email));
-    if (process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com')) return null;
+    if (process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com') && !account.isDemo) return null;
     return account ?? null;
 }
 
@@ -101,8 +101,8 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
         limiter.release();
       }
 
-      const demoAccountInProduction = process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com');
-      if (!account || !validPassword || demoAccountInProduction) {
+      const blockedExampleAccount = process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com') && !account.isDemo;
+      if (!account || !validPassword || blockedExampleAccount) {
         throw new AppError('Email atau password salah.', { status: 401, code: 'unauthorized' });
       }
 
