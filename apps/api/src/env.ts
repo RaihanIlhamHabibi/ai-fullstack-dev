@@ -15,8 +15,17 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(8787),
   DATABASE_PATH: z.string().min(1).default('./data/ats.db'),
+  RESUME_STORAGE_PATH: z.string().min(1).default('./data/resumes'),
   CORS_ORIGIN: z.string().default('*'),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
+  HR_ADMIN_EMAIL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().trim().email().optional(),
+  ),
+  HR_ADMIN_PASSWORD: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(1).max(128).optional(),
+  ),
 
   LLM_PROVIDER: z.enum(['gemini', 'openrouter', 'mock']).default('gemini'),
   GEMINI_API_KEY: z.string().optional(),
@@ -27,6 +36,14 @@ const envSchema = z.object({
 
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
   LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+}).superRefine((config, context) => {
+  if (Boolean(config.HR_ADMIN_EMAIL) !== Boolean(config.HR_ADMIN_PASSWORD)) {
+    context.addIssue({
+      code: 'custom',
+      path: ['HR_ADMIN_PASSWORD'],
+      message: 'Set both HR_ADMIN_EMAIL and HR_ADMIN_PASSWORD to enable HR login.',
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -54,6 +71,14 @@ export function assertProviderConfigured(config: Env): void {
   if (config.LLM_PROVIDER === 'openrouter' && !config.OPENROUTER_API_KEY) {
     throw new Error(
       'LLM_PROVIDER=openrouter but OPENROUTER_API_KEY is empty. Add it to .env (see .env.example) or set LLM_PROVIDER=mock.',
+    );
+  }
+}
+
+export function assertHrAdminConfigured(config: Env): void {
+  if (config.NODE_ENV === 'production' && (!config.HR_ADMIN_EMAIL || !config.HR_ADMIN_PASSWORD)) {
+    throw new Error(
+      'HR_ADMIN_EMAIL and HR_ADMIN_PASSWORD are required in production to protect HR data.',
     );
   }
 }

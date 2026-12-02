@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Briefcase, ClipboardList, LayoutDashboard, LogIn } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { HrLogoutButton } from './HrLogoutButton';
 
 const linkClass = (active: boolean) =>
   cn(
@@ -13,7 +14,13 @@ const linkClass = (active: boolean) =>
       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
   );
 
-export function SiteNavigation({ hasCandidateSession }: { hasCandidateSession: boolean }) {
+export function SiteNavigation({
+  hasCandidateSession,
+  hasHrSession,
+}: {
+  hasCandidateSession: boolean;
+  hasHrSession: boolean;
+}) {
   const pathname = usePathname();
   const isHr = pathname.startsWith('/hr');
   const isCandidate = pathname.startsWith('/jobs') || pathname.startsWith('/candidate');
@@ -21,9 +28,18 @@ export function SiteNavigation({ hasCandidateSession }: { hasCandidateSession: b
   if (isHr) {
     return (
       <nav aria-label="Navigasi HR" className="flex items-center gap-1 text-sm">
-        <Link href="/hr" className={linkClass(true)}>
-          <LayoutDashboard className="h-4 w-4" /> Dashboard HR
-        </Link>
+        {hasHrSession ? (
+          <>
+            <Link href="/hr" className={linkClass(pathname === '/hr')}>
+              <LayoutDashboard className="h-4 w-4" /> Dashboard HR
+            </Link>
+            <HrLogoutButton />
+          </>
+        ) : (
+          <Link href="/hr/login" className={linkClass(pathname === '/hr/login')}>
+            <LogIn className="h-4 w-4" /> Login HR
+          </Link>
+        )}
       </nav>
     );
   }

@@ -48,15 +48,21 @@ Health check API tersedia di `/api/health`.
 
 ## 3. Alur HR membuat lowongan
 
-1. HR membuka dashboard dan memilih **Buat lowongan baru**.
-2. HR mengisi judul, deskripsi, serta informasi opsional seperti tanggung jawab,
+1. HR login ke `/hr/login` menggunakan satu akun yang dikonfigurasi melalui
+   `HR_ADMIN_EMAIL` dan `HR_ADMIN_PASSWORD`. Kredensial tidak disimpan di source code.
+2. Sesi dibuat sebagai cookie `HttpOnly`, `SameSite=Lax` (dan `Secure` di production),
+   sementara API hanya menyimpan hash token selama maksimal 8 jam.
+3. Halaman HR dan endpoint privat API memvalidasi sesi sebelum menampilkan atau mengubah
+   data kandidat.
+4. HR membuka dashboard dan memilih **Buat lowongan baru**.
+5. HR mengisi judul, deskripsi, serta informasi opsional seperti tanggung jawab,
    ketentuan tambahan, dan benefit.
-3. HR menambahkan requirement dan jenisnya: **Wajib**, **Opsional**, atau
+6. HR menambahkan requirement dan jenisnya: **Wajib**, **Opsional**, atau
    **Point Plus**.
-4. Form mengirim `POST /api/jobs` melalui proxy Next.js.
-5. API memvalidasi data dan menyimpan lowongan serta requirement dalam satu
+7. Form mengirim `POST /api/jobs` melalui proxy Next.js.
+8. API memvalidasi data dan menyimpan lowongan serta requirement dalam satu
    transaksi database.
-6. Lowongan baru langsung muncul di daftar kandidat.
+9. Lowongan baru langsung muncul di daftar kandidat.
 
 Cuplikan pengiriman data dari form:
 
@@ -121,6 +127,11 @@ Cuplikan inti setelah file divalidasi:
 
 ```ts
 const resumeText = await extractPdfText(buffer);
+const resumeStorageKey = await saveResume(
+  deps.resumeStoragePath,
+  candidateId,
+  buffer,
+);
 
 await db.insert(candidates).values({
   id: candidateId,
@@ -128,6 +139,7 @@ await db.insert(candidates).values({
   name: parsed.data.name,
   email: parsed.data.email,
   resumeFileName: file.name || 'cv.pdf',
+  resumeStorageKey,
   resumeText,
   analysisStatus: 'pending',
 });
@@ -194,7 +206,7 @@ Sumber: [`analyze.ts`](../apps/api/src/services/analyze.ts),
    tertinggi tampil lebih dulu; analisis pending/gagal tanpa skor berada di bawah.
 2. Saat analisis masih pending, halaman memperbarui data secara otomatis.
 3. HR membuka detail untuk melihat skor, ringkasan AI, profil, verdict per
-   requirement, dan bukti dari CV.
+   requirement, dan bukti dari CV. HR dapat mengunduh PDF asli jika berkas tersedia.
 4. Jika minimal **3 requirement Wajib** memiliki verdict `not_met`, sistem
    menampilkan rekomendasi untuk mempertimbangkan penolakan.
 5. Rekomendasi tidak mengubah status otomatis. HR tetap memilih status
@@ -230,8 +242,10 @@ Endpoint utama: `GET /api/candidate-auth/applications`.
 4. Tunjukkan halaman kembali ke lowongan dan unggah CV PDF berbasis teks.
 5. Tunjukkan pesan lamaran berhasil; jelaskan bahwa analisis berlangsung di
    background.
-6. Buka portal HR di `/hr`, pilih lowongan, lalu buka kandidat.
-7. Jelaskan skor, bukti per requirement, status analisis, dan rekomendasi AI.
+6. Buka portal HR di `/hr`, login dengan kredensial dari `.env`, pilih lowongan,
+   lalu buka kandidat.
+7. Jelaskan skor, bukti per requirement, status analisis, rekomendasi AI, dan
+   tombol unduh PDF asli.
 8. Kembali ke portal kandidat dan tunjukkan status lamaran tanpa membocorkan
    penilaian internal AI.
 
@@ -245,11 +259,10 @@ dan API key yang valid.
   upload. Konsekuensinya, belum ada antrean job persisten jika proses backend mati.
 - **SQLite** membuat proyek mudah dijalankan secara lokal; untuk beban tulis besar,
   database server seperti PostgreSQL lebih sesuai.
-- **Tidak menyimpan file PDF asli.** Sistem menyimpan nama file dan teks hasil
-  ekstraksi untuk analisis.
-- **Login kandidat untuk alur UI demo.** Endpoint apply di API dan area HR belum
-  dilindungi autentikasi/otorisasi penuh. Ini perlu diperkuat sebelum digunakan
-  untuk data kandidat nyata.
+- **Satu akun HR dari environment.** Endpoint privat sudah dilindungi, tetapi
+  belum ada multi-user, role, MFA, atau rate limiting login.
+- **PDF asli disimpan pada disk persisten.** Docker memakai named volume; deployment
+  serverless seperti Vercel memerlukan object storage agar berkas bertahan.
 - **AI memberi bantuan, bukan keputusan otomatis.** HR memegang keputusan status
   akhir; hasil AI perlu ditinjau manusia.
 - **Akun demo bukan kredensial produksi.** Gunakan hanya dengan dataset fiktif.

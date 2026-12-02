@@ -8,6 +8,7 @@ import type { Db } from './db/index.js';
 import { AppError } from './lib/errors.js';
 import { createCandidateAuthRouter } from './routes/candidate-auth.js';
 import { createCandidatesRouter } from './routes/candidates.js';
+import { createHrAuthRouter } from './routes/hr-auth.js';
 import { createJobsRouter } from './routes/jobs.js';
 import type { AnalysisDeps } from './services/analyze.js';
 
@@ -17,6 +18,9 @@ export interface AppOptions {
   corsOrigin?: string;
   secureCookies?: boolean;
   maxUploadBytes?: number;
+  hrAdminEmail?: string;
+  hrAdminPassword?: string;
+  resumeStoragePath?: string;
   logRequests?: boolean;
 }
 
@@ -54,9 +58,30 @@ export function createApp(options: AppOptions): Hono {
       db: options.db,
       analysis: options.analysis,
       maxUploadBytes: options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD,
+      hrAdminEmail: options.hrAdminEmail,
+      hrAdminPassword: options.hrAdminPassword,
+      resumeStoragePath: options.resumeStoragePath ?? './data/resumes',
     }),
   );
-  app.route('/api/candidates', createCandidatesRouter({ db: options.db, analysis: options.analysis }));
+  app.route(
+    '/api/candidates',
+    createCandidatesRouter({
+      db: options.db,
+      analysis: options.analysis,
+      hrAdminEmail: options.hrAdminEmail,
+      hrAdminPassword: options.hrAdminPassword,
+      resumeStoragePath: options.resumeStoragePath ?? './data/resumes',
+    }),
+  );
+  app.route(
+    '/api/hr-auth',
+    createHrAuthRouter({
+      db: options.db,
+      email: options.hrAdminEmail,
+      password: options.hrAdminPassword,
+      secureCookies: options.secureCookies,
+    }),
+  );
   app.route(
     '/api/candidate-auth',
     createCandidateAuthRouter({ db: options.db, secureCookies: options.secureCookies }),

@@ -7,16 +7,22 @@ import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { zodErrorHook } from '../lib/validation.js';
 import { idParamSchema, updateStatusSchema } from '../schemas/job.js';
 import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
+import { requireHrAuth } from '../services/auth/hr.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
+import { readResume, resumeContentDisposition } from '../services/resume-storage.js';
 
 export interface CandidatesRouterDeps {
   db: Db;
   analysis: AnalysisDeps;
+  hrAdminEmail?: string;
+  hrAdminPassword?: string;
+  resumeStoragePath: string;
 }
 
 export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
   const { db } = deps;
   const app = new Hono();
+  app.use('*', requireHrAuth(db, deps.hrAdminEmail, deps.hrAdminPassword));
 
   // GET /api/candidates/:id — full application detail for HR.
   app.get('/:id', zValidator('param', idParamSchema, zodErrorHook('ID kandidat tidak valid')), async (c) => {
@@ -57,6 +63,7 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
         summary: candidate.summary,
         profile: candidate.profile,
         resumeFileName: candidate.resumeFileName,
+        hasResumeFile: Boolean(candidate.resumeStorageKey),
         createdAt: candidate.createdAt,
         updatedAt: candidate.updatedAt,
         analyzedAt: candidate.analyzedAt,
@@ -80,6 +87,34 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
       },
     });
   });
+
+  app.get(
+    '/:id/resume',
+    zValidator('param', idParamSchema, zodErrorHook('ID kandidat tidak valid')),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const [candidate] = await db
+        .select({
+          resumeStorageKey: candidates.resumeStorageKey,
+          resumeFileName: candidates.resumeFileName,
+        })
+        .from(candidates)
+        .where(eq(candidates.id, id));
+      if (!candidate) throw new NotFoundError('Kandidat tidak ditemukan');
+      if (!candidate.resumeStorageKey) {
+        throw new NotFoundError('Berkas CV asli tidak tersedia untuk lamaran ini');
+      }
+
+      const data = await readResume(deps.resumeStoragePath, candidate.resumeStorageKey);
+      c.header('Content-Type', 'application/pdf');
+      c.header(
+        'Content-Disposition',
+        resumeContentDisposition(candidate.resumeFileName || 'cv.pdf'),
+      );
+      c.header('X-Content-Type-Options', 'nosniff');
+      return c.body(new Uint8Array(data));
+    },
+  );
 
   // PATCH /api/candidates/:id/status — HR moves a candidate forward/rejects.
   app.patch(

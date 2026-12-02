@@ -34,7 +34,8 @@ COPY dataset ./dataset
 # The SQLite file lives on a mounted volume so data survives restarts.
 ENV NODE_ENV=production \
     PORT=8787 \
-    DATABASE_PATH=/app/data/ats.db
+    DATABASE_PATH=/app/data/ats.db \
+    RESUME_STORAGE_PATH=/app/data/resumes
 VOLUME ["/app/data"]
 EXPOSE 8787
 

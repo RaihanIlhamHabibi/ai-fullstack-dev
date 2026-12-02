@@ -46,6 +46,7 @@ cp .env.example .env
 #    LLM_PROVIDER=gemini       + GEMINI_API_KEY=...        (rekomendasi, gratis)
 #    LLM_PROVIDER=openrouter   + OPENROUTER_API_KEY=...    (model :free)
 #    LLM_PROVIDER=mock         (tanpa API key; hanya demo/test offline, bukan AI nyata)
+#    Isi juga HR_ADMIN_EMAIL dan HR_ADMIN_PASSWORD untuk mengaktifkan portal HR.
 
 # 3. Terapkan migrasi + seed 2 lowongan & 8 kandidat dari dataset
 pnpm db:migrate          # membuat tabel di SQLite
@@ -93,8 +94,9 @@ Yang terjadi saat `docker compose up --build`:
    2 lowongan (idempoten), lalu menyalakan server Hono di port `8787`.
 2. **web** dibangun dari `apps/web/Dockerfile` (Next.js production build) dan
    mengakses API lewat jaringan internal Compose (`API_URL=http://api:8787`).
-3. Database SQLite disimpan pada **named volume** `ats-data` (`/app/data/ats.db`),
-   sehingga **data tetap ada setelah restart / rebuild**.
+3. Database SQLite (`/app/data/ats.db`) dan PDF CV asli (`/app/data/resumes`)
+   disimpan pada **named volume** `ats-data`, sehingga data tetap ada setelah
+   restart atau rebuild.
 
 **Rahasia tidak masuk ke image.** API key di-inject saat runtime lewat
 `env_file: .env` di `docker-compose.yml`, bukan ditulis ke Dockerfile/image.
@@ -155,6 +157,9 @@ db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
   jumlah percobaan, dan pesan error terakhir.
 - `candidate_accounts` / `candidate_sessions` — akun demo kandidat dan sesi login
   berbasis cookie `HttpOnly`; kandidat hanya melihat status lamaran milik email akunnya.
+- `hr_sessions` — sesi akun HR yang diizinkan, dengan hash token dan waktu kedaluwarsa.
+- `candidates.resume_storage_key` — referensi UUID untuk PDF asli yang disimpan di
+  `RESUME_STORAGE_PATH`; database tidak menyimpan isi berkas.
 - `requirement_analyses` — hasil per-requirement (`verdict` ∈ {`met`,`partial`,`not_met`} +
   `evidence` berupa kutipan CV).
 
@@ -165,8 +170,10 @@ db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
    - Bukan PDF (`magic byte` ≠ `%PDF-`) → **415** dengan pesan "Hanya file PDF yang diterima…".
    - PDF rusak / hasil scan tanpa text layer → **422** dengan pesan jelas.
    - Terlalu besar (> `MAX_UPLOAD_BYTES`, default 5 MB) → **413**.
-3. Teks CV diekstrak dengan `unpdf`, lamaran disimpan dengan `analysis_status = pending`,
-   lalu **respons HTTP langsung dikembalikan** (analisis dijadwalkan _fire-and-forget_).
+3. Teks CV diekstrak dengan `unpdf`; PDF asli disimpan terpisah di direktori
+   `RESUME_STORAGE_PATH`, sedangkan database menyimpan storage key dan teks CV.
+   Lamaran disimpan dengan `analysis_status = pending`, lalu **respons HTTP langsung
+   dikembalikan** (analisis dijadwalkan _fire-and-forget_).
 4. **Analisis berjalan di latar belakang** (`scheduleAnalysis`):
    - Backend mengirim prompt berisi deskripsi lowongan + daftar requirement + teks CV.
      Penilaian dan skor hanya memakai requirement eksplisit; ketentuan tambahan dan
@@ -205,13 +212,32 @@ db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
 diverifikasi dikosongkan. Hasil AI hanya dapat dilihat HR — halaman kandidat tidak pernah
 menampilkan skor/verdict.
 
+### Autentikasi HR dan akses CV
+
+- Hanya satu akun HR yang diizinkan: `HR_ADMIN_EMAIL` dan `HR_ADMIN_PASSWORD`
+  berasal dari environment, bukan kode atau database. Set keduanya pada `.env`
+  lokal dan secrets environment di hosting; jangan commit password.
+- Login membuat cookie sesi `HttpOnly`, `SameSite=Lax`, dan `Secure` di production.
+  Database hanya menyimpan hash token; sesi kedaluwarsa setelah 8 jam.
+- Halaman `/hr`, daftar kandidat, detail kandidat, perubahan status, analisis ulang,
+  dan unduhan PDF dilindungi di frontend **dan** API. Daftar/detail lowongan tetap
+  publik untuk portal kandidat.
+- PDF lama yang tidak pernah disimpan tidak dapat dipulihkan dari teks ekstraksi.
+  Jika kandidat dataset sudah ada tanpa berkas, `SEED_CANDIDATES=true pnpm seed`
+  dapat mengisi berkas dari PDF dataset yang cocok.
+- Penyimpanan berkas memerlukan disk persisten. Docker memakai named volume `ats-data`;
+  untuk hosting, arahkan `RESUME_STORAGE_PATH` ke volume persisten. Filesystem sementara
+  serverless seperti Vercel tidak cocok untuk penyimpanan PDF jangka panjang.
+
 ### Frontend: server components + proxy same-origin
 
-- Halaman HR & kandidat adalah **Server Components** yang mengambil data langsung dari
-  backend melalui `API_URL` (variabel ini **hanya dikenal di server**).
+- Halaman kandidat dan HR adalah **Server Components**. Halaman HR memvalidasi sesi
+  dengan backend dan meneruskan cookie HR pada request server-side ke endpoint privat.
+  `API_URL` hanya dikenal di server.
 - Mutasi dari browser (buat lowongan, ubah status, kirim lamaran, analisis ulang)
   melewati **proxy same-origin** `/api/backend/*` (`apps/web/src/app/api/backend/[...path]/route.ts`).
-  Dengan begitu **URL backend maupun API key tidak pernah bocor ke browser**.
+  Proxy meneruskan cookie sesi dan header unduhan CV; **URL backend maupun API key
+  tidak pernah bocor ke browser**.
 - Kedua antarmuka memuat **state loading / error / empty**.
 
 ---
@@ -259,6 +285,12 @@ menampilkan skor/verdict.
 
 - **Proxy same-origin di frontend.** Semua mutasi browser diproksikan lewat route handler
   Next.js, sehingga backend URL & kredensial tetap server-side (tanpa CORS/secret bocor).
+- **Sesi HR server-side.** Satu akun HR berasal dari environment; cookie memuat token
+  acak, sementara database hanya menyimpan hash. Trade-off: belum ada multi-user,
+  role, MFA, atau rate limiting login.
+- **PDF asli di disk persisten.** Berkas disimpan di luar database dengan UUID, dan
+  endpoint unduhan hanya tersedia untuk HR terautentikasi. Trade-off: deployment
+  memerlukan volume persisten atau object storage; filesystem ephemeral tidak cukup.
 
 - **Next.js 16 App Router + Server Components.** Mengambil data di server menghindari
   waterfall di client dan menjaga bundle kecil; Tailwind v4 untuk styling cepat.
@@ -267,8 +299,8 @@ menampilkan skor/verdict.
 
 ## 4. Yang Belum Selesai / Batasan
 
-- **Tanpa autentikasi/otorisasi.** Antarmuka HR bersifat terbuka (tidak ada login).
-  Untuk produksi perlu auth (mis. sesi/SSO) dan proteksi route `/hr/*`.
+- **Autentikasi HR masih minimal.** Saat ini hanya satu akun dari environment;
+  belum ada pengelolaan banyak akun, role, MFA, atau pembatasan percobaan login.
 - **Belum ada job queue persisten.** Analisis asinkron berjalan dalam proses yang sama;
   belum ada retry otomatis lintas-restart atau pembatasan konkurensi berjenjang.
 - **Belum ada manajemen/edit lowongan penuh.** Lowongan hanya bisa dibuat dan dilihat;
@@ -276,8 +308,9 @@ menampilkan skor/verdict.
 - **Belum ada notifikasi real-time (SSE/WebSocket).** Pembaruan status analisis memakai
   polling/auto-refresh berkala, bukan push.
 - **Belum ada paginasi/pencarian** pada daftar kandidat dan lowongan (cukup untuk dataset ini).
-- **Belum ada penyimpanan berkas CV asli.** Yang disimpan hanya teks hasil ekstraksi
-  (bukan PDF mentah), sehingga HR belum bisa mengunduh CV asli.
+- **Storage CV bergantung pada disk persisten.** Docker sudah memakai named volume.
+  Untuk deployment serverless seperti Vercel, perlu mengganti penyimpanan lokal dengan
+  object storage agar PDF tidak hilang saat instance berubah.
 - **Docker sudah diverifikasi.** `docker compose build` berhasil, dan smoke test dengan
   provider `mock` mengonfirmasi API health check serta halaman web merespons HTTP 200.
   Compose menggunakan named volume untuk database dan menginjeksikan API key saat runtime.

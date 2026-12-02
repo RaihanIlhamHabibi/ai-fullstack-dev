@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { zValidator } from '@hono/zod-validator';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -8,6 +8,12 @@ import { candidateAccounts, candidateSessions, candidates, jobs } from '../db/sc
 import { AppError } from '../lib/errors.js';
 import { zodErrorHook } from '../lib/validation.js';
 import { verifyPassword } from '../services/auth/password.js';
+import {
+  createExpiredSessionCookie,
+  createSessionCookie,
+  hashSessionToken,
+  readCookie,
+} from '../services/auth/session.js';
 
 const SESSION_COOKIE = 'ats_candidate_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -16,41 +22,6 @@ const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(128),
 });
-
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-function readCookie(header: string | undefined, cookieName: string): string | null {
-  for (const pair of header?.split(';') ?? []) {
-    const separator = pair.indexOf('=');
-    if (separator < 0 || pair.slice(0, separator).trim() !== cookieName) continue;
-    return pair.slice(separator + 1).trim() || null;
-  }
-  return null;
-}
-
-function sessionCookie(token: string, secure: boolean): string {
-  return [
-    `${SESSION_COOKIE}=${token}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
-    ...(secure ? ['Secure'] : []),
-  ].join('; ');
-}
-
-function expiredCookie(secure: boolean): string {
-  return [
-    `${SESSION_COOKIE}=`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    'Max-Age=0',
-    ...(secure ? ['Secure'] : []),
-  ].join('; ');
-}
 
 export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolean }): Hono {
   const app = new Hono();
@@ -66,7 +37,7 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
       .from(candidateSessions)
       .where(
         and(
-          eq(candidateSessions.tokenHash, hashToken(token)),
+          eq(candidateSessions.tokenHash, hashSessionToken(token)),
           gt(candidateSessions.expiresAt, new Date()),
         ),
       );
@@ -95,12 +66,15 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
 
       const token = randomBytes(32).toString('base64url');
       await db.insert(candidateSessions).values({
-        tokenHash: hashToken(token),
+        tokenHash: hashSessionToken(token),
         accountEmail: account.email,
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
       });
 
-      c.header('Set-Cookie', sessionCookie(token, secureCookies));
+      c.header(
+        'Set-Cookie',
+        createSessionCookie(SESSION_COOKIE, token, secureCookies, Math.floor(SESSION_TTL_MS / 1000)),
+      );
       return c.json({ data: { email: account.email, name: account.name } });
     },
   );
@@ -148,9 +122,11 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
   app.post('/logout', async (c) => {
     const token = readCookie(c.req.header('cookie'), SESSION_COOKIE);
     if (token) {
-      await db.delete(candidateSessions).where(eq(candidateSessions.tokenHash, hashToken(token)));
+      await db
+        .delete(candidateSessions)
+        .where(eq(candidateSessions.tokenHash, hashSessionToken(token)));
     }
-    c.header('Set-Cookie', expiredCookie(secureCookies));
+    c.header('Set-Cookie', createExpiredSessionCookie(SESSION_COOKIE, secureCookies));
     return c.json({ data: { ok: true } });
   });
 

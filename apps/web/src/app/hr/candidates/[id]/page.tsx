@@ -1,5 +1,13 @@
 import Link from 'next/link';
-import { ArrowLeft, FileText, GraduationCap, Briefcase, Wrench, AlertTriangle } from 'lucide-react';
+import {
+  ArrowLeft,
+  Briefcase,
+  Download,
+  FileText,
+  GraduationCap,
+  Wrench,
+  AlertTriangle,
+} from 'lucide-react';
 import { AutoRefresh } from '@/components/AutoRefresh';
 import { CandidateStatusControl } from '@/components/CandidateStatusControl';
 import { ReanalyzeButton } from '@/components/ReanalyzeButton';
@@ -15,6 +23,7 @@ import {
 } from '@/components/ui';
 import { ApiError, getCandidate } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { requireHrSession } from '@/lib/hr-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,9 +33,10 @@ export default async function CandidateDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const hrSessionToken = await requireHrSession(`/hr/candidates/${id}`);
 
   try {
-    const candidate = await getCandidate(id);
+    const candidate = await getCandidate(id, hrSessionToken);
     const profile = candidate.profile;
 
     return (
@@ -45,6 +55,14 @@ export default async function CandidateDetailPage({
           description={`${candidate.email} · Melamar ${candidate.job?.title ?? '—'}`}
           action={
             <div className="flex flex-wrap items-center gap-2">
+              {candidate.hasResumeFile && (
+                <a
+                  href={`/api/backend/candidates/${encodeURIComponent(candidate.id)}/resume`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Download className="h-4 w-4" /> Unduh CV asli
+                </a>
+              )}
               {candidate.analysisStatus === 'failed' && (
                 <ReanalyzeButton candidateId={candidate.id} />
               )}

@@ -7,13 +7,18 @@ import { AppError, NotFoundError, UnsupportedFileError, ValidationError } from '
 import { zodErrorHook } from '../lib/validation.js';
 import { applyFormSchema, createJobSchema, idParamSchema, listCandidatesQuerySchema } from '../schemas/job.js';
 import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
+import { getAuthenticatedHrEmail, requireHrAuth } from '../services/auth/hr.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
 import { extractPdfText, isPdfFile } from '../services/pdf.js';
+import { deleteResume, saveResume } from '../services/resume-storage.js';
 
 export interface JobsRouterDeps {
   db: Db;
   analysis: AnalysisDeps;
   maxUploadBytes: number;
+  hrAdminEmail?: string;
+  hrAdminPassword?: string;
+  resumeStoragePath: string;
 }
 
 const requirementDto = (r: { id: string; text: string; type: string; position: number }) => ({
@@ -26,19 +31,23 @@ const requirementDto = (r: { id: string; text: string; type: string; position: n
 export function createJobsRouter(deps: JobsRouterDeps): Hono {
   const { db } = deps;
   const app = new Hono();
+  const hrAuth = requireHrAuth(db, deps.hrAdminEmail, deps.hrAdminPassword);
 
   // GET /api/jobs — list jobs with requirement/candidate counts.
   app.get('/', async (c) => {
     const rows = await db.select().from(jobs).orderBy(desc(jobs.createdAt));
+    const hrEmail = await getAuthenticatedHrEmail(db, c.req.header('cookie'), deps.hrAdminEmail);
 
     const reqCounts = await db
       .select({ jobId: requirements.jobId, count: sql<number>`count(*)` })
       .from(requirements)
       .groupBy(requirements.jobId);
-    const candCounts = await db
-      .select({ jobId: candidates.jobId, count: sql<number>`count(*)` })
-      .from(candidates)
-      .groupBy(candidates.jobId);
+    const candCounts = hrEmail
+      ? await db
+          .select({ jobId: candidates.jobId, count: sql<number>`count(*)` })
+          .from(candidates)
+          .groupBy(candidates.jobId)
+      : [];
 
     const reqMap = new Map(reqCounts.map((r) => [r.jobId, Number(r.count)]));
     const candMap = new Map(candCounts.map((r) => [r.jobId, Number(r.count)]));
@@ -53,7 +62,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
         benefits: job.benefits,
         createdAt: job.createdAt,
         requirementCount: reqMap.get(job.id) ?? 0,
-        candidateCount: candMap.get(job.id) ?? 0,
+        ...(hrEmail ? { candidateCount: candMap.get(job.id) ?? 0 } : {}),
       })),
     });
   });
@@ -61,6 +70,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
   // POST /api/jobs — create a job with its requirements.
   app.post(
     '/',
+    hrAuth,
     zValidator('json', createJobSchema, zodErrorHook('Data lowongan tidak valid')),
     async (c) => {
       const body = c.req.valid('json');
@@ -106,6 +116,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
   // GET /api/jobs/:id — job detail.
   app.get('/:id', zValidator('param', idParamSchema, zodErrorHook('ID lowongan tidak valid')), async (c) => {
     const { id } = c.req.valid('param');
+    const hrEmail = await getAuthenticatedHrEmail(db, c.req.header('cookie'), deps.hrAdminEmail);
     const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
     if (!job) throw new NotFoundError('Lowongan tidak ditemukan');
 
@@ -114,10 +125,12 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       .from(requirements)
       .where(eq(requirements.jobId, id))
       .orderBy(asc(requirements.position));
-    const counts = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(candidates)
-      .where(eq(candidates.jobId, id));
+    const counts = hrEmail
+      ? await db
+          .select({ count: sql<number>`count(*)` })
+          .from(candidates)
+          .where(eq(candidates.jobId, id))
+      : [];
 
     return c.json({
       data: {
@@ -129,7 +142,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
         benefits: job.benefits,
         createdAt: job.createdAt,
         requirements: reqs.map(requirementDto),
-        candidateCount: Number(counts[0]?.count ?? 0),
+        ...(hrEmail ? { candidateCount: Number(counts[0]?.count ?? 0) } : {}),
       },
     });
   });
@@ -137,6 +150,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
   // GET /api/jobs/:id/candidates — candidates for a job, best score first.
   app.get(
     '/:id/candidates',
+    hrAuth,
     zValidator('param', idParamSchema, zodErrorHook('ID lowongan tidak valid')),
     zValidator('query', listCandidatesQuerySchema, zodErrorHook('Filter status tidak valid')),
     async (c) => {
@@ -237,18 +251,30 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       }
 
       // Throws 422 with a clear message for scans / broken PDFs.
-      const resumeText = await extractPdfText(buffer);
+      // PDF parsing may detach its input buffer; retain the uploaded bytes for storage.
+      const resumeText = await extractPdfText(buffer.slice(0));
 
       const candidateId = crypto.randomUUID();
-      await db.insert(candidates).values({
-        id: candidateId,
-        jobId: id,
-        name: parsed.data.name,
-        email: parsed.data.email,
-        resumeFileName: file.name || 'cv.pdf',
-        resumeText,
-        analysisStatus: 'pending',
-      });
+      const resumeStorageKey = await saveResume(
+        deps.resumeStoragePath,
+        candidateId,
+        buffer,
+      );
+      try {
+        await db.insert(candidates).values({
+          id: candidateId,
+          jobId: id,
+          name: parsed.data.name,
+          email: parsed.data.email,
+          resumeFileName: file.name || 'cv.pdf',
+          resumeStorageKey,
+          resumeText,
+          analysisStatus: 'pending',
+        });
+      } catch (error) {
+        await deleteResume(deps.resumeStoragePath, resumeStorageKey);
+        throw error;
+      }
 
       // Analyse in the background so the HTTP response is immediate.
       scheduleAnalysis(deps.analysis, candidateId);

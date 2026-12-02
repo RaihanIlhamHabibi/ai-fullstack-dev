@@ -9,6 +9,7 @@ import { analyzeCandidate, type AnalysisDeps } from '../services/analyze.js';
 import { hashPassword } from '../services/auth/password.js';
 import { createLlmProvider } from '../services/llm/index.js';
 import { extractPdfText } from '../services/pdf.js';
+import { deleteResume, saveResume } from '../services/resume-storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsFolder = path.resolve(here, '../../drizzle');
@@ -105,29 +106,45 @@ async function seedCandidates(
       .select()
       .from(candidates)
       .where(and(eq(candidates.jobId, jobId), eq(candidates.email, email)));
+    const pdf = fs.readFileSync(path.join(cvDir, file));
     if (existing) {
+      if (!existing.resumeStorageKey) {
+        const resumeStorageKey = await saveResume(env.RESUME_STORAGE_PATH, existing.id, pdf);
+        await db
+          .update(candidates)
+          .set({ resumeStorageKey })
+          .where(eq(candidates.id, existing.id));
+        console.log(`backfill CV asli ${name}`);
+      }
       console.log(`skip  kandidat ${name} (sudah ada)`);
       continue;
     }
 
     let resumeText: string;
     try {
-      resumeText = await extractPdfText(fs.readFileSync(path.join(cvDir, file)));
+      resumeText = await extractPdfText(pdf);
     } catch (error) {
       console.warn(`lewat kandidat ${name}: ${(error as Error).message}`);
       continue;
     }
 
     const id = crypto.randomUUID();
-    await db.insert(candidates).values({
-      id,
-      jobId,
-      name,
-      email,
-      resumeFileName: file,
-      resumeText,
-      analysisStatus: 'pending',
-    });
+    const resumeStorageKey = await saveResume(env.RESUME_STORAGE_PATH, id, pdf);
+    try {
+      await db.insert(candidates).values({
+        id,
+        jobId,
+        name,
+        email,
+        resumeFileName: file,
+        resumeStorageKey,
+        resumeText,
+        analysisStatus: 'pending',
+      });
+    } catch (error) {
+      await deleteResume(env.RESUME_STORAGE_PATH, resumeStorageKey);
+      throw error;
+    }
 
     await analyzeCandidate(analysis, id);
     console.log(`seed  kandidat ${name} -> ${jobId}`);

@@ -4,16 +4,18 @@ import { CreateJobForm } from '@/components/CreateJobForm';
 import { Card, EmptyState, ErrorState, PageHeading } from '@/components/ui';
 import { ApiError, getJobs } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { requireHrSession } from '@/lib/hr-auth';
 import type { JobListItem } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HrJobsPage() {
+  const hrSessionToken = await requireHrSession('/hr');
   let jobs: JobListItem[] = [];
   let loadError: string | null = null;
 
   try {
-    jobs = await getJobs();
+    jobs = await getJobs(hrSessionToken);
   } catch (error) {
     loadError = error instanceof ApiError ? error.message : 'Terjadi kesalahan tak terduga.';
   }

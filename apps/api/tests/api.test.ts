@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { LlmError } from '../src/lib/errors.js';
 import type { LlmProvider } from '../src/services/llm/types.js';
-import { readCv, makeTestApp, waitForAnalysis } from './helpers.js';
+import {
+  hrRequest,
+  makeTestApp,
+  readCv,
+  TEST_HR_EMAIL,
+  TEST_HR_PASSWORD,
+  waitForAnalysis,
+} from './helpers.js';
 
 type App = ReturnType<typeof makeTestApp>['app'];
 
@@ -22,7 +29,7 @@ async function createJob(app: App): Promise<string> {
 }
 
 async function createJobWithPayload(app: App, payload: typeof jobPayload): Promise<string> {
-  const res = await app.request('/api/jobs', {
+  const res = await hrRequest(app, '/api/jobs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -61,7 +68,77 @@ describe('GET /api/health', () => {
   });
 });
 
+describe('HR authentication', () => {
+  it('requires an authenticated HR session to create jobs', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(jobPayload),
+    });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('authenticates the configured HR account', async () => {
+    const { app } = makeTestApp();
+    const login = await app.request('/api/hr-auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: TEST_HR_EMAIL, password: TEST_HR_PASSWORD }),
+    });
+
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('set-cookie');
+    expect(cookie).toContain('ats_hr_session=');
+    const me = await app.request('/api/hr-auth/me', { headers: { cookie: cookie! } });
+    expect(me.status).toBe(200);
+
+    const invalidLogin = await app.request('/api/hr-auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: TEST_HR_EMAIL, password: 'wrong-password' }),
+    });
+    expect(invalidLogin.status).toBe(401);
+  });
+
+  it('protects candidate records and original CV downloads', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const detail = await app.request(`/api/candidates/${candidateId}`);
+    const resume = await app.request(`/api/candidates/${candidateId}/resume`);
+    expect(detail.status).toBe(401);
+    expect(resume.status).toBe(401);
+  });
+});
+
 describe('jobs', () => {
+  it('only exposes candidate counts to authenticated HR', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const publicJobs = await app.request('/api/jobs');
+    const publicJobsBody = (await publicJobs.json()) as {
+      data: Array<{ candidateCount?: number }>;
+    };
+    expect(publicJobsBody.data[0]?.candidateCount).toBeUndefined();
+
+    const publicJob = await app.request(`/api/jobs/${jobId}`);
+    const publicJobBody = (await publicJob.json()) as { data: { candidateCount?: number } };
+    expect(publicJobBody.data.candidateCount).toBeUndefined();
+
+    const hrJobs = await hrRequest(app, '/api/jobs');
+    const hrJobsBody = (await hrJobs.json()) as { data: Array<{ candidateCount: number }> };
+    expect(hrJobsBody.data[0]?.candidateCount).toBe(1);
+
+    const hrJob = await hrRequest(app, `/api/jobs/${jobId}`);
+    const hrJobBody = (await hrJob.json()) as { data: { candidateCount: number } };
+    expect(hrJobBody.data.candidateCount).toBe(1);
+  });
+
   it('creates a job and returns it with its requirements', async () => {
     const { app } = makeTestApp();
     const id = await createJob(app);
@@ -92,7 +169,7 @@ describe('jobs', () => {
       additionalConditions: undefined,
       benefits: undefined,
     };
-    const res = await app.request('/api/jobs', {
+    const res = await hrRequest(app, '/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -113,7 +190,7 @@ describe('jobs', () => {
 
   it('accepts all requirement priorities and maps legacy nice to optional', async () => {
     const { app } = makeTestApp();
-    const res = await app.request('/api/jobs', {
+    const res = await hrRequest(app, '/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -143,7 +220,7 @@ describe('jobs', () => {
 
   it('rejects an invalid payload with the standard error envelope', async () => {
     const { app } = makeTestApp();
-    const res = await app.request('/api/jobs', {
+    const res = await hrRequest(app, '/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: 'x', description: 'pendek', requirements: [] }),
@@ -161,6 +238,23 @@ describe('jobs', () => {
 });
 
 describe('applying with a CV', () => {
+  it('stores the uploaded original PDF for authenticated HR download', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const response = await hrRequest(app, `/api/candidates/${candidateId}/resume`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('content-disposition')).toContain('fe-01-raka-pratama.pdf');
+    expect(
+      Buffer.compare(
+        Buffer.from(await response.arrayBuffer()),
+        readCv('fe-01-raka-pratama.pdf'),
+      ),
+    ).toBe(0);
+  });
+
   it('accepts a PDF and exposes the analysis result to HR', async () => {
     const { app } = makeTestApp();
     const jobId = await createJob(app);
@@ -175,7 +269,7 @@ describe('applying with a CV', () => {
     expect(detail.requirements[0]).toHaveProperty('verdict');
     expect(detail.requirements[0]).toHaveProperty('evidence');
 
-    const reanalyze = await app.request(`/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
+    const reanalyze = await hrRequest(app, `/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
     expect(reanalyze.status).toBe(409);
   });
 
@@ -256,14 +350,14 @@ describe('HR review of candidates', () => {
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
     await waitForAnalysis(app, candidateId);
 
-    const listResponse = await app.request(`/api/jobs/${jobId}/candidates`);
+    const listResponse = await hrRequest(app, `/api/jobs/${jobId}/candidates`);
     const listBody = (await listResponse.json()) as {
       data: Array<{ id: string; status: string; aiRejectRecommendation: boolean }>;
     };
     expect(listBody.data[0]?.aiRejectRecommendation).toBe(true);
     expect(listBody.data[0]?.status).toBe('new');
 
-    const detailResponse = await app.request(`/api/candidates/${candidateId}`);
+    const detailResponse = await hrRequest(app, `/api/candidates/${candidateId}`);
     const detailBody = (await detailResponse.json()) as {
       data: { aiRejectRecommendation: boolean; notMetMustRequirementCount: number; status: string };
     };
@@ -280,13 +374,13 @@ describe('HR review of candidates', () => {
     await waitForAnalysis(app, first);
     await waitForAnalysis(app, second);
 
-    const res = await app.request(`/api/jobs/${jobId}/candidates`);
+    const res = await hrRequest(app, `/api/jobs/${jobId}/candidates`);
     const body = (await res.json()) as { data: Array<{ score: number | null; status: string }> };
     expect(body.data).toHaveLength(2);
     const scores = body.data.map((c) => c.score ?? -1);
     expect(scores[0]!).toBeGreaterThanOrEqual(scores[1]!);
 
-    const filtered = await app.request(`/api/jobs/${jobId}/candidates?status=shortlisted`);
+    const filtered = await hrRequest(app, `/api/jobs/${jobId}/candidates?status=shortlisted`);
     const filteredBody = (await filtered.json()) as { data: unknown[] };
     expect(filteredBody.data).toHaveLength(0);
   });
@@ -296,14 +390,14 @@ describe('HR review of candidates', () => {
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
-    const ok = await app.request(`/api/candidates/${candidateId}/status`, {
+    const ok = await hrRequest(app, `/api/candidates/${candidateId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'shortlisted' }),
     });
     expect(ok.status).toBe(200);
 
-    const bad = await app.request(`/api/candidates/${candidateId}/status`, {
+    const bad = await hrRequest(app, `/api/candidates/${candidateId}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'mungkin' }),
@@ -313,7 +407,7 @@ describe('HR review of candidates', () => {
 
   it('returns 404 for an unknown candidate', async () => {
     const { app } = makeTestApp();
-    const res = await app.request('/api/candidates/tidak-ada');
+    const res = await hrRequest(app, '/api/candidates/tidak-ada');
     expect(res.status).toBe(404);
   });
 
@@ -342,10 +436,10 @@ describe('LLM failures', () => {
     expect(failed.analysisError).toBeTruthy();
 
     // The API must stay responsive after a failure.
-    const list = await app.request(`/api/jobs/${jobId}/candidates`);
+    const list = await hrRequest(app, `/api/jobs/${jobId}/candidates`);
     expect(list.status).toBe(200);
 
-    const reanalyze = await app.request(`/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
+    const reanalyze = await hrRequest(app, `/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
     expect(reanalyze.status).toBe(202);
 
     const after = await waitForAnalysis(app, candidateId);

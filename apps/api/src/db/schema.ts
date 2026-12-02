@@ -47,6 +47,16 @@ export const candidateSessions = sqliteTable('candidate_sessions', {
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
+export const hrSessions = sqliteTable(
+  'hr_sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    accountEmail: text('account_email').notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [index('hr_sessions_expires_at_idx').on(t.expiresAt)],
+);
+
 export const requirements = sqliteTable(
   'requirements',
   {
@@ -71,6 +81,7 @@ export const candidates = sqliteTable(
     name: text('name').notNull(),
     email: text('email').notNull(),
     resumeFileName: text('resume_file_name'),
+    resumeStorageKey: text('resume_storage_key'),
     resumeText: text('resume_text'),
     status: text('status', { enum: ['new', 'shortlisted', 'rejected'] })
       .notNull()

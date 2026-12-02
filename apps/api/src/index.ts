@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createDb, migrateDb } from './db/index.js';
-import { assertProviderConfigured, env } from './env.js';
+import { assertHrAdminConfigured, assertProviderConfigured, env } from './env.js';
 import { analyzeCandidate, type AnalysisDeps } from './services/analyze.js';
 import { createLlmProvider } from './services/llm/index.js';
 
@@ -20,6 +20,7 @@ const llmConfig = {
 } as const;
 
 assertProviderConfigured(env);
+assertHrAdminConfigured(env);
 
 const { db, sqlite } = createDb(env.DATABASE_PATH);
 migrateDb(db, migrationsFolder);
@@ -39,6 +40,9 @@ const app = createApp({
   corsOrigin: env.CORS_ORIGIN,
   secureCookies: env.NODE_ENV === 'production',
   maxUploadBytes: env.MAX_UPLOAD_BYTES,
+  hrAdminEmail: env.HR_ADMIN_EMAIL,
+  hrAdminPassword: env.HR_ADMIN_PASSWORD,
+  resumeStoragePath: env.RESUME_STORAGE_PATH,
   logRequests: env.NODE_ENV !== 'test',
 });
 

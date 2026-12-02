@@ -54,23 +54,42 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return ((body as { data?: T }).data ?? body) as T;
 }
 
-export const getJobs = (): Promise<JobListItem[]> => request<JobListItem[]>('/api/jobs');
+export const getJobs = (hrSessionToken?: string): Promise<JobListItem[]> =>
+  request<JobListItem[]>(
+    '/api/jobs',
+    hrSessionToken
+      ? { headers: { cookie: `ats_hr_session=${hrSessionToken}` } }
+      : undefined,
+  );
 
-export const getJob = (id: string): Promise<JobDetail> =>
-  request<JobDetail>(`/api/jobs/${encodeURIComponent(id)}`);
+export const getJob = (id: string, hrSessionToken?: string): Promise<JobDetail> =>
+  request<JobDetail>(`/api/jobs/${encodeURIComponent(id)}`, {
+    headers: hrSessionToken ? { cookie: `ats_hr_session=${hrSessionToken}` } : undefined,
+  });
 
 export const getJobCandidates = (
   id: string,
   status?: CandidateStatus,
+  hrSessionToken?: string,
 ): Promise<CandidateListItem[]> =>
   request<CandidateListItem[]>(
     `/api/jobs/${encodeURIComponent(id)}/candidates${status ? `?status=${status}` : ''}`,
+    hrSessionToken
+      ? { headers: { cookie: `ats_hr_session=${hrSessionToken}` } }
+      : undefined,
   );
 
-export const getCandidate = (id: string): Promise<CandidateDetail> =>
-  request<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`);
+export const getCandidate = (id: string, hrSessionToken?: string): Promise<CandidateDetail> =>
+  request<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`, {
+    headers: hrSessionToken ? { cookie: `ats_hr_session=${hrSessionToken}` } : undefined,
+  });
 
 export const getCandidateAccount = (token: string): Promise<{ email: string; name: string }> =>
   request<{ email: string; name: string }>('/api/candidate-auth/me', {
     headers: { cookie: `ats_candidate_session=${token}` },
+  });
+
+export const getHrAccount = (token: string): Promise<{ email: string }> =>
+  request<{ email: string }>('/api/hr-auth/me', {
+    headers: { cookie: `ats_hr_session=${token}` },
   });

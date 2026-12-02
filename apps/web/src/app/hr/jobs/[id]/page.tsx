@@ -15,6 +15,7 @@ import {
 import { ApiError, getJob, getJobCandidates } from '@/lib/api';
 import type { CandidateStatus } from '@/lib/types';
 import { cn } from '@/lib/cn';
+import { requireHrSession } from '@/lib/hr-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,9 +40,13 @@ export default async function JobDetailPage({
   const { id } = await params;
   const { status: statusParam } = await searchParams;
   const status = parseStatus(statusParam);
+  const hrSessionToken = await requireHrSession(`/hr/jobs/${id}`);
 
   try {
-    const [job, candidates] = await Promise.all([getJob(id), getJobCandidates(id, status)]);
+    const [job, candidates] = await Promise.all([
+      getJob(id, hrSessionToken),
+      getJobCandidates(id, status, hrSessionToken),
+    ]);
     const hasPending = candidates.some((c) => c.analysisStatus === 'pending');
 
     return (
@@ -57,7 +62,7 @@ export default async function JobDetailPage({
 
         <PageHeading
           title={job.title}
-          description={`${job.requirements.length} requirement · ${job.candidateCount} kandidat`}
+          description={`${job.requirements.length} requirement · ${job.candidateCount ?? 0} kandidat`}
         />
 
         <Card className="mb-8 p-5">

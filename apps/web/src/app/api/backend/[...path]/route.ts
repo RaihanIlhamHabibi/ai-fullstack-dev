@@ -41,6 +41,10 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
     });
     const setCookie = upstream.headers.get('set-cookie');
     if (setCookie) responseHeaders.set('set-cookie', setCookie);
+    const contentDisposition = upstream.headers.get('content-disposition');
+    if (contentDisposition) responseHeaders.set('content-disposition', contentDisposition);
+    const nosniff = upstream.headers.get('x-content-type-options');
+    if (nosniff) responseHeaders.set('x-content-type-options', nosniff);
     return new NextResponse(payload, {
       status: upstream.status,
       headers: responseHeaders,

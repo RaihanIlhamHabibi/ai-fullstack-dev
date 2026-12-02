@@ -20,6 +20,7 @@ services:
       PORT: "8787"
       # Persisted on the named volume below (survives restarts / rebuilds).
       DATABASE_PATH: /app/data/ats.db
+      RESUME_STORAGE_PATH: /app/data/resumes
       CORS_ORIGIN: "*"
     volumes:
       - ats-data:/app/data

@@ -19,7 +19,7 @@ export interface JobListItem {
   benefits: string | null;
   createdAt: string;
   requirementCount: number;
-  candidateCount: number;
+  candidateCount?: number;
 }
 
 export interface JobRequirement {
@@ -38,7 +38,7 @@ export interface JobDetail {
   benefits: string | null;
   createdAt: string;
   requirements: JobRequirement[];
-  candidateCount: number;
+  candidateCount?: number;
 }
 
 export interface CandidateListItem {
@@ -78,6 +78,7 @@ export interface CandidateDetail {
   summary: string | null;
   profile: CandidateProfile | null;
   resumeFileName: string | null;
+  hasResumeFile: boolean;
   createdAt: string;
   updatedAt: string;
   analyzedAt: string | null;

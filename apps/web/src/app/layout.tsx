@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const hasCandidateSession = Boolean(
-    (await cookies()).get('ats_candidate_session')?.value,
-  );
+  const cookieStore = await cookies();
+  const hasCandidateSession = Boolean(cookieStore.get('ats_candidate_session')?.value);
+  const hasHrSession = Boolean(cookieStore.get('ats_hr_session')?.value);
 
   return (
     <html lang="id">
@@ -27,7 +27,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </span>
               ATS AI
             </Link>
-            <SiteNavigation hasCandidateSession={hasCandidateSession} />
+            <SiteNavigation
+              hasCandidateSession={hasCandidateSession}
+              hasHrSession={hasHrSession}
+            />
           </div>
         </header>
 
