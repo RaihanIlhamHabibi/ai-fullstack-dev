@@ -1,0 +1,59 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config as loadEnv } from 'dotenv';
+import { z } from 'zod';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// Load variables from the repository root `.env` first, then let an app-local
+// `apps/api/.env` override it. Both files are optional: in Docker the values are
+// injected by docker-compose, so no file is needed at all.
+loadEnv({ path: path.resolve(here, '../../../.env'), quiet: true });
+loadEnv({ path: path.resolve(here, '../.env'), quiet: true });
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(8787),
+  DATABASE_PATH: z.string().min(1).default('./data/ats.db'),
+  CORS_ORIGIN: z.string().default('*'),
+  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
+
+  LLM_PROVIDER: z.enum(['gemini', 'openrouter', 'mock']).default('gemini'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_MODEL: z.string().default('google/gemini-2.0-flash-exp:free'),
+  OPENROUTER_BASE_URL: z.string().default('https://openrouter.ai/api/v1'),
+
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
+  LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+function parseEnv(source: NodeJS.ProcessEnv): Env {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+  return result.data;
+}
+
+export const env: Env = parseEnv(process.env);
+
+/** Fail fast with a clear message when the selected provider has no API key. */
+export function assertProviderConfigured(config: Env): void {
+  if (config.LLM_PROVIDER === 'gemini' && !config.GEMINI_API_KEY) {
+    throw new Error(
+      'LLM_PROVIDER=gemini but GEMINI_API_KEY is empty. Add it to .env (see .env.example) or set LLM_PROVIDER=mock.',
+    );
+  }
+  if (config.LLM_PROVIDER === 'openrouter' && !config.OPENROUTER_API_KEY) {
+    throw new Error(
+      'LLM_PROVIDER=openrouter but OPENROUTER_API_KEY is empty. Add it to .env (see .env.example) or set LLM_PROVIDER=mock.',
+    );
+  }
+}

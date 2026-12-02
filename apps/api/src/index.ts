@@ -1,0 +1,62 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { serve } from '@hono/node-server';
+import { createApp } from './app.js';
+import { createDb, migrateDb } from './db/index.js';
+import { assertProviderConfigured, env } from './env.js';
+import { analyzeCandidate, type AnalysisDeps } from './services/analyze.js';
+import { createLlmProvider } from './services/llm/index.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const migrationsFolder = path.resolve(here, '../drizzle');
+
+const llmConfig = {
+  provider: env.LLM_PROVIDER,
+  geminiApiKey: env.GEMINI_API_KEY,
+  geminiModel: env.GEMINI_MODEL,
+  openrouterApiKey: env.OPENROUTER_API_KEY,
+  openrouterModel: env.OPENROUTER_MODEL,
+  openrouterBaseUrl: env.OPENROUTER_BASE_URL,
+} as const;
+
+assertProviderConfigured(env);
+
+const { db, sqlite } = createDb(env.DATABASE_PATH);
+migrateDb(db, migrationsFolder);
+
+const llm = createLlmProvider(llmConfig);
+const analysis: AnalysisDeps = {
+  db,
+  llm,
+  timeoutMs: env.LLM_TIMEOUT_MS,
+  maxRetries: env.LLM_MAX_RETRIES,
+  logger: console,
+};
+
+const app = createApp({
+  db,
+  analysis,
+  corsOrigin: env.CORS_ORIGIN,
+  secureCookies: env.NODE_ENV === 'production',
+  maxUploadBytes: env.MAX_UPLOAD_BYTES,
+  logRequests: env.NODE_ENV !== 'test',
+});
+
+const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
+  console.log(`[api] listening on http://localhost:${info.port}`);
+  console.log(`[api] llm=${llm.name} db=${env.DATABASE_PATH}`);
+});
+
+function shutdown(signal: string): void {
+  console.log(`[api] ${signal} received, shutting down...`);
+  server.close(() => {
+    sqlite.close();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Referenced so bundlers/tsc keep the import; used by scheduled jobs in future.
+export { analyzeCandidate };

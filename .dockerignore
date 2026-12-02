@@ -1,0 +1,33 @@
+# Dependencies (reinstalled inside the image)
+node_modules/
+**/node_modules/
+.pnpm-store/
+
+# Build output
+**/.next/
+**/dist/
+**/out/
+**/build/
+
+# Local env files (never bake secrets into images)
+.env
+.env.local
+.env.*.local
+
+# Local database / data
+apps/api/data/
+*.db
+*.db-journal
+*.sqlite
+
+# Tests / tooling output
+**/coverage/
+**/.vite/
+
+# Editor / OS
+.git/
+.gitignore
+.DS_Store
+.idea/
+.vscode/
+*.log

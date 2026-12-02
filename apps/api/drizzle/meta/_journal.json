@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796118165694,
+      "tag": "0000_useful_satana",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796138000000,
+      "tag": "0001_requirement_priority_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796139685756,
+      "tag": "0002_slimy_hawkeye",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796140281558,
+      "tag": "0003_silky_songbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796164589951,
+      "tag": "0004_lyrical_human_robot",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,355 @@
+import { describe, expect, it } from 'vitest';
+import { LlmError } from '../src/lib/errors.js';
+import type { LlmProvider } from '../src/services/llm/types.js';
+import { readCv, makeTestApp, waitForAnalysis } from './helpers.js';
+
+type App = ReturnType<typeof makeTestApp>['app'];
+
+const jobPayload = {
+  title: 'Frontend Developer',
+  description: 'Membangun dan memelihara dashboard HRIS internal.',
+  responsibilities: 'Membangun fitur dan meninjau pull request.',
+  additionalConditions: 'Bersedia bekerja hybrid di Jakarta.',
+  benefits: 'Asuransi kesehatan dan tunjangan transportasi.',
+  requirements: [
+    { text: 'Menguasai TypeScript', type: 'must' },
+    { text: 'Terbiasa menggunakan Tailwind CSS', type: 'optional' },
+  ],
+};
+
+async function createJob(app: App): Promise<string> {
+  return createJobWithPayload(app, jobPayload);
+}
+
+async function createJobWithPayload(app: App, payload: typeof jobPayload): Promise<string> {
+  const res = await app.request('/api/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  expect(res.status).toBe(201);
+  const body = (await res.json()) as { data: { id: string } };
+  return body.data.id;
+}
+
+async function apply(
+  app: App,
+  jobId: string,
+  cvFile: string,
+  name = 'Raka Pratama',
+  email = 'raka@example.com',
+): Promise<string> {
+  const fd = new FormData();
+  fd.set('name', name);
+  fd.set('email', email);
+  fd.set('resume', new File([readCv(cvFile)], cvFile, { type: 'application/pdf' }));
+
+  const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+  expect(res.status).toBe(201);
+  const body = (await res.json()) as { data: { id: string } };
+  return body.data.id;
+}
+
+describe('GET /api/health', () => {
+  it('reports the active LLM provider', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/health');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; llm: string };
+    expect(body.ok).toBe(true);
+    expect(body.llm).toBe('mock');
+  });
+});
+
+describe('jobs', () => {
+  it('creates a job and returns it with its requirements', async () => {
+    const { app } = makeTestApp();
+    const id = await createJob(app);
+
+    const res = await app.request(`/api/jobs/${id}`);
+    const body = (await res.json()) as {
+      data: {
+        title: string;
+        responsibilities: string | null;
+        additionalConditions: string | null;
+        benefits: string | null;
+        requirements: unknown[];
+      };
+    };
+    expect(res.status).toBe(200);
+    expect(body.data.title).toBe(jobPayload.title);
+    expect(body.data.responsibilities).toBe(jobPayload.responsibilities);
+    expect(body.data.additionalConditions).toBe(jobPayload.additionalConditions);
+    expect(body.data.benefits).toBe(jobPayload.benefits);
+    expect(body.data.requirements).toHaveLength(2);
+  });
+
+  it('allows creating a job without optional job details', async () => {
+    const { app } = makeTestApp();
+    const payload = {
+      ...jobPayload,
+      responsibilities: undefined,
+      additionalConditions: undefined,
+      benefits: undefined,
+    };
+    const res = await app.request('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      data: {
+        responsibilities: string | null;
+        additionalConditions: string | null;
+        benefits: string | null;
+      };
+    };
+    expect(body.data.responsibilities).toBeNull();
+    expect(body.data.additionalConditions).toBeNull();
+    expect(body.data.benefits).toBeNull();
+  });
+
+  it('accepts all requirement priorities and maps legacy nice to optional', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...jobPayload,
+        requirements: [
+          { text: 'Requirement wajib', type: 'must' },
+          { text: 'Requirement diutamakan', type: 'preferred' },
+          { text: 'Requirement opsional', type: 'optional' },
+          { text: 'Requirement point plus', type: 'bonus' },
+          { text: 'Requirement lama nice', type: 'nice' },
+        ],
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      data: { requirements: Array<{ type: string }> };
+    };
+    expect(body.data.requirements.map((requirement) => requirement.type)).toEqual([
+      'must',
+      'preferred',
+      'optional',
+      'bonus',
+      'optional',
+    ]);
+  });
+
+  it('rejects an invalid payload with the standard error envelope', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'x', description: 'pendek', requirements: [] }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('validation_error');
+  });
+
+  it('returns 404 for an unknown job', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/jobs/tidak-ada');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('applying with a CV', () => {
+  it('accepts a PDF and exposes the analysis result to HR', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const detail = await waitForAnalysis(app, candidateId);
+
+    expect(detail.analysisStatus).toBe('success');
+    expect(typeof detail.score).toBe('number');
+    expect(detail.profile).toBeTruthy();
+    expect(detail.requirements).toHaveLength(2);
+    expect(detail.requirements[0]).toHaveProperty('verdict');
+    expect(detail.requirements[0]).toHaveProperty('evidence');
+
+    const reanalyze = await app.request(`/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
+    expect(reanalyze.status).toBe(409);
+  });
+
+  it('rejects a non-PDF upload with 415', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const fd = new FormData();
+    fd.set('name', 'Bukan Pdf');
+    fd.set('email', 'bukan.pdf@example.com');
+    fd.set('resume', new File([new TextEncoder().encode('halo')], 'cv.txt', { type: 'text/plain' }));
+
+    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    expect(res.status).toBe(415);
+  });
+
+  it('rejects a submission without a file', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const fd = new FormData();
+    fd.set('name', 'Tanpa File');
+    fd.set('email', 'tanpa.file@example.com');
+
+    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects an invalid email', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const fd = new FormData();
+    fd.set('name', 'Email Salah');
+    fd.set('email', 'bukan-email');
+    fd.set('resume', new File([readCv('fe-01-raka-pratama.pdf')], 'cv.pdf', { type: 'application/pdf' }));
+
+    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    expect(res.status).toBe(400);
+  });
+
+  it('returns 404 when applying to an unknown job', async () => {
+    const { app } = makeTestApp();
+    const fd = new FormData();
+    fd.set('name', 'Raka Pratama');
+    fd.set('email', 'raka@example.com');
+    fd.set('resume', new File([readCv('fe-01-raka-pratama.pdf')], 'cv.pdf', { type: 'application/pdf' }));
+
+    const res = await app.request('/api/jobs/tidak-ada/apply', { method: 'POST', body: fd });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('HR review of candidates', () => {
+  it('recommends rejection after three unmet must requirements without changing HR status', async () => {
+    const failingMustLlm: LlmProvider = {
+      name: 'test',
+      async generate(input) {
+        return {
+          profile: { name: 'Raka Pratama', years_experience: null, skills: [], education: null },
+          requirements: input.job.requirements.map((requirement) => ({
+            index: requirement.index,
+            requirement: requirement.text,
+            verdict: 'not_met',
+            evidence: '',
+          })),
+          summary: 'Tiga kriteria wajib tidak terpenuhi.',
+          score: 0,
+        };
+      },
+    };
+    const { app } = makeTestApp({ llm: failingMustLlm });
+    const jobId = await createJobWithPayload(app, {
+      ...jobPayload,
+      requirements: [
+        { text: 'Requirement wajib satu', type: 'must' },
+        { text: 'Requirement wajib dua', type: 'must' },
+        { text: 'Requirement wajib tiga', type: 'must' },
+      ],
+    });
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+    await waitForAnalysis(app, candidateId);
+
+    const listResponse = await app.request(`/api/jobs/${jobId}/candidates`);
+    const listBody = (await listResponse.json()) as {
+      data: Array<{ id: string; status: string; aiRejectRecommendation: boolean }>;
+    };
+    expect(listBody.data[0]?.aiRejectRecommendation).toBe(true);
+    expect(listBody.data[0]?.status).toBe('new');
+
+    const detailResponse = await app.request(`/api/candidates/${candidateId}`);
+    const detailBody = (await detailResponse.json()) as {
+      data: { aiRejectRecommendation: boolean; notMetMustRequirementCount: number; status: string };
+    };
+    expect(detailBody.data.aiRejectRecommendation).toBe(true);
+    expect(detailBody.data.notMetMustRequirementCount).toBe(3);
+    expect(detailBody.data.status).toBe('new');
+  });
+
+  it('sorts candidates by score (best first) and filters by status', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const first = await apply(app, jobId, 'fe-01-raka-pratama.pdf', 'Raka', 'raka@example.com');
+    const second = await apply(app, jobId, 'fe-02-sinta-maharani.pdf', 'Sinta', 'sinta@example.com');
+    await waitForAnalysis(app, first);
+    await waitForAnalysis(app, second);
+
+    const res = await app.request(`/api/jobs/${jobId}/candidates`);
+    const body = (await res.json()) as { data: Array<{ score: number | null; status: string }> };
+    expect(body.data).toHaveLength(2);
+    const scores = body.data.map((c) => c.score ?? -1);
+    expect(scores[0]!).toBeGreaterThanOrEqual(scores[1]!);
+
+    const filtered = await app.request(`/api/jobs/${jobId}/candidates?status=shortlisted`);
+    const filteredBody = (await filtered.json()) as { data: unknown[] };
+    expect(filteredBody.data).toHaveLength(0);
+  });
+
+  it('updates a candidate status and rejects an invalid value', async () => {
+    const { app } = makeTestApp();
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const ok = await app.request(`/api/candidates/${candidateId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'shortlisted' }),
+    });
+    expect(ok.status).toBe(200);
+
+    const bad = await app.request(`/api/candidates/${candidateId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'mungkin' }),
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('returns 404 for an unknown candidate', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/candidates/tidak-ada');
+    expect(res.status).toBe(404);
+  });
+
+  it('returns 404 for an unknown route', async () => {
+    const { app } = makeTestApp();
+    const res = await app.request('/api/tidak-ada');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('LLM failures', () => {
+  const failing: LlmProvider = {
+    name: 'failing',
+    async generate() {
+      throw new LlmError('provider down', { retryable: false, code: 'provider_unavailable' });
+    },
+  };
+
+  it('records a failed analysis without crashing and allows a re-run', async () => {
+    const { app } = makeTestApp({ llm: failing, maxRetries: 0 });
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const failed = await waitForAnalysis(app, candidateId);
+    expect(failed.analysisStatus).toBe('failed');
+    expect(failed.analysisError).toBeTruthy();
+
+    // The API must stay responsive after a failure.
+    const list = await app.request(`/api/jobs/${jobId}/candidates`);
+    expect(list.status).toBe(200);
+
+    const reanalyze = await app.request(`/api/candidates/${candidateId}/reanalyze`, { method: 'POST' });
+    expect(reanalyze.status).toBe(202);
+
+    const after = await waitForAnalysis(app, candidateId);
+    expect(after.analysisStatus).toBe('failed');
+    expect(after.analysisAttempts).toBeGreaterThanOrEqual(2);
+  });
+});
