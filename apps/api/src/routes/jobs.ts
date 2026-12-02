@@ -5,7 +5,9 @@ import type { Db } from '../db/index.js';
 import { candidates, jobs, requirementAnalyses, requirements } from '../db/schema.js';
 import { AppError, NotFoundError, UnsupportedFileError, ValidationError } from '../lib/errors.js';
 import { zodErrorHook } from '../lib/validation.js';
-import { applyFormSchema, createJobSchema, idParamSchema, listCandidatesQuerySchema } from '../schemas/job.js';
+import { createLoginLimiter } from '../lib/login-limiter.js';
+import { createJobSchema, idParamSchema, listCandidatesQuerySchema } from '../schemas/job.js';
+import { getAuthenticatedAccount } from './candidate-auth.js';
 import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
 import { extractPdfText, isPdfFile } from '../services/pdf.js';
@@ -26,6 +28,7 @@ const requirementDto = (r: { id: string; text: string; type: string; position: n
 export function createJobsRouter(deps: JobsRouterDeps): Hono {
   const { db } = deps;
   const app = new Hono();
+  const applicationLimiter = createLoginLimiter();
 
   // GET /api/jobs — list jobs with requirement/candidate counts.
   app.get('/', async (c) => {
@@ -203,70 +206,81 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
     zValidator('param', idParamSchema, zodErrorHook('ID lowongan tidak valid')),
     async (c) => {
       const { id } = c.req.valid('param');
+      const account = await getAuthenticatedAccount(db, c.req.header('cookie'));
+      if (!account) throw new AppError('Silakan login untuk mengirim lamaran.', { status: 401, code: 'unauthorized' });
+      if (!applicationLimiter.check(account.email)) {
+        c.header('Retry-After', '900');
+        throw new AppError('Terlalu banyak lamaran. Coba lagi nanti.', { status: 429, code: 'rate_limited' });
+      }
 
-      const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
-      if (!job) throw new NotFoundError('Lowongan tidak ditemukan');
-
-      let body: Record<string, string | File>;
+      if (!applicationLimiter.acquire()) {
+        c.header('Retry-After', '30');
+        throw new AppError('Layanan sedang sibuk. Coba lagi nanti.', { status: 429, code: 'rate_limited' });
+      }
+      let analysisScheduled = false;
       try {
-        body = await c.req.parseBody();
-      } catch {
-        throw new ValidationError('Format pengiriman form tidak valid');
-      }
+        const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+        if (!job) throw new NotFoundError('Lowongan tidak ditemukan');
 
-      const parsed = applyFormSchema.safeParse({ name: body['name'], email: body['email'] });
-      if (!parsed.success) {
-        throw new ValidationError('Data pelamar tidak valid', parsed.error.issues);
-      }
+        let body: Record<string, string | File>;
+        try {
+          body = await c.req.parseBody();
+        } catch {
+          throw new ValidationError('Format pengiriman form tidak valid');
+        }
 
-      const file = body['resume'];
-      if (!(file instanceof File)) {
-        throw new ValidationError('File CV (PDF) wajib diunggah pada field "resume"');
-      }
-      if (file.size === 0) {
-        throw new ValidationError('File CV kosong');
-      }
-      if (file.size > deps.maxUploadBytes) {
-        const limitMb = Math.round((deps.maxUploadBytes / (1024 * 1024)) * 10) / 10;
-        throw new AppError(`Ukuran file melebihi batas ${limitMb}MB`, { status: 413, code: 'file_too_large' });
-      }
+        const file = body['resume'];
+        if (!(file instanceof File)) {
+          throw new ValidationError('File CV (PDF) wajib diunggah pada field "resume"');
+        }
+        if (file.size === 0) {
+          throw new ValidationError('File CV kosong');
+        }
+        if (file.size > deps.maxUploadBytes) {
+          const limitMb = Math.round((deps.maxUploadBytes / (1024 * 1024)) * 10) / 10;
+          throw new AppError(`Ukuran file melebihi batas ${limitMb}MB`, { status: 413, code: 'file_too_large' });
+        }
 
-      const buffer = await file.arrayBuffer();
-      if (!isPdfFile(buffer)) {
-        throw new UnsupportedFileError('Hanya file PDF yang diterima. Silakan unggah CV dalam format PDF.');
-      }
+        const buffer = await file.arrayBuffer();
+        if (!isPdfFile(buffer)) {
+          throw new UnsupportedFileError('Hanya file PDF yang diterima. Silakan unggah CV dalam format PDF.');
+        }
 
-      // Throws 422 with a clear message for scans / broken PDFs.
-      const resumeText = await extractPdfText(buffer);
+        // Throws 422 with a clear message for scans / broken PDFs.
+        const resumeText = await extractPdfText(buffer);
 
-      const candidateId = crypto.randomUUID();
-      await db.insert(candidates).values({
-        id: candidateId,
-        jobId: id,
-        name: parsed.data.name,
-        email: parsed.data.email,
-        resumeFileName: file.name || 'cv.pdf',
-        resumeText,
-        analysisStatus: 'pending',
-      });
+        const candidateId = crypto.randomUUID();
+        await db.insert(candidates).values({
+          id: candidateId,
+          jobId: id,
+          name: account.name,
+          email: account.email,
+          resumeFileName: file.name || 'cv.pdf',
+          resumeText,
+          analysisStatus: 'pending',
+        });
 
-      // Analyse in the background so the HTTP response is immediate.
-      scheduleAnalysis(deps.analysis, candidateId);
+        // Analyse in the background so the HTTP response is immediate.
+        scheduleAnalysis(deps.analysis, candidateId, applicationLimiter.release);
+        analysisScheduled = true;
 
-      return c.json(
-        {
-          message: 'Lamaran berhasil dikirim. Tim HR akan meninjau lamaranmu.',
-          data: {
-            id: candidateId,
-            jobId: id,
-            name: parsed.data.name,
-            email: parsed.data.email,
-            status: 'new',
-            analysisStatus: 'pending',
+        return c.json(
+          {
+            message: 'Lamaran berhasil dikirim. Tim HR akan meninjau lamaranmu.',
+            data: {
+              id: candidateId,
+              jobId: id,
+              name: account.name,
+              email: account.email,
+              status: 'new',
+              analysisStatus: 'pending',
+            },
           },
-        },
-        201,
-      );
+          201,
+        );
+      } finally {
+        if (!analysisScheduled) applicationLimiter.release();
+      }
     },
   );
 

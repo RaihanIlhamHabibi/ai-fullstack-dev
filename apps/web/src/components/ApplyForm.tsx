@@ -57,8 +57,6 @@ export function ApplyForm({
     }
 
     const data = new FormData();
-    data.set('name', name.trim());
-    data.set('email', email.trim());
     data.set('resume', file);
 
     setPending(true);

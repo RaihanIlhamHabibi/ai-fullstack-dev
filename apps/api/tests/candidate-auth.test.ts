@@ -79,6 +79,47 @@ describe('candidate demo login', () => {
     expect(afterLogout.status).toBe(401);
   });
 
+  it('blocks demo accounts and existing demo sessions in production', async () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      const { app, db } = makeTestApp();
+      db.insert(candidateAccounts).values({
+        email: 'demo@example.com', name: 'Demo User', passwordHash: hashPassword('demo'),
+      }).run();
+      const login = () => app.request('/api/candidate-auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'demo@example.com', password: 'demo' }),
+      });
+      const existingSession = await login();
+      expect(existingSession.status).toBe(200);
+      const cookie = existingSession.headers.get('set-cookie')!.split(';', 1)[0]!;
+      process.env.NODE_ENV = 'production';
+      expect((await login()).status).toBe(401);
+      expect((await app.request('/api/candidate-auth/me', { headers: { cookie } })).status).toBe(401);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('limits repeated login attempts for the same account', async () => {
+    const { app } = makeTestApp();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await app.request('/api/candidate-auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'unknown@example.com', password: 'wrong-password' }),
+      });
+      expect(response.status).toBe(401);
+    }
+    const blocked = await app.request('/api/candidate-auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'unknown@example.com', password: 'wrong-password' }),
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('retry-after')).toBe('900');
+  });
+
   it('rejects invalid credentials and unauthenticated status requests', async () => {
     const { app, db } = makeTestApp();
     const email = 'raka.pratama@example.com';

@@ -135,6 +135,9 @@ async function seedCandidates(
 }
 
 async function main(): Promise<void> {
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Seed data demo tidak diizinkan di lingkungan production.');
+  }
   const { db, sqlite } = createDb(env.DATABASE_PATH);
   migrateDb(db, migrationsFolder);
 

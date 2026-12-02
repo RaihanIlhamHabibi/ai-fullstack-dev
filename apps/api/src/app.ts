@@ -1,6 +1,7 @@
 import './env.js';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { logger } from 'hono/logger';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -42,6 +43,11 @@ export function createApp(options: AppOptions): Hono {
       allowHeaders: ['Content-Type'],
     }),
   );
+
+  app.use('/api/*', bodyLimit({
+    maxSize: (options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD) + 64 * 1024,
+    onError: (c) => c.json({ error: { message: 'Ukuran permintaan terlalu besar.', code: 'file_too_large' } }, 413),
+  }));
 
   app.get('/api/health', (c) =>
     c.json({

@@ -152,8 +152,8 @@ export async function analyzeCandidate(
  * Fire-and-forget analysis used by the API request handlers so that uploading a
  * CV responds immediately. Errors are already persisted on the candidate.
  */
-export function scheduleAnalysis(deps: AnalysisDeps, candidateId: string): void {
+export function scheduleAnalysis(deps: AnalysisDeps, candidateId: string, onComplete?: () => void): void {
   void analyzeCandidate(deps, candidateId).catch((error) => {
     deps.logger?.error?.(`[analysis] candidate=${candidateId} crashed`, error);
-  });
+  }).finally(() => onComplete?.());
 }

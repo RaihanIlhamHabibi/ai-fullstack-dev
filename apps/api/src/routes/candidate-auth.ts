@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Db } from '../db/index.js';
 import { candidateAccounts, candidateSessions, candidates, jobs } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
+import { createLoginLimiter } from '../lib/login-limiter.js';
 import { zodErrorHook } from '../lib/validation.js';
 import { verifyPassword } from '../services/auth/password.js';
 
@@ -13,7 +14,7 @@ const SESSION_COOKIE = 'ats_candidate_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: z.string().trim().toLowerCase().max(254).email(),
   password: z.string().min(1).max(128),
 });
 
@@ -52,12 +53,7 @@ function expiredCookie(secure: boolean): string {
   ].join('; ');
 }
 
-export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolean }): Hono {
-  const app = new Hono();
-  const { db } = deps;
-  const secureCookies = deps.secureCookies ?? false;
-
-  async function getAuthenticatedAccount(cookieHeader: string | undefined) {
+export async function getAuthenticatedAccount(db: Db, cookieHeader: string | undefined) {
     const token = readCookie(cookieHeader, SESSION_COOKIE);
     if (!token) return null;
 
@@ -76,20 +72,37 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
       .select({ email: candidateAccounts.email, name: candidateAccounts.name })
       .from(candidateAccounts)
       .where(eq(candidateAccounts.email, session.email));
+    if (process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com')) return null;
     return account ?? null;
-  }
+}
+
+export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolean }): Hono {
+  const app = new Hono();
+  const { db } = deps;
+  const secureCookies = deps.secureCookies ?? false;
+  const limiter = createLoginLimiter();
+  const dummyHash = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
   app.post(
     '/login',
     zValidator('json', loginSchema, zodErrorHook('Email atau password tidak valid')),
     async (c) => {
       const { email, password } = c.req.valid('json');
-      const [account] = await db
-        .select()
-        .from(candidateAccounts)
-        .where(eq(candidateAccounts.email, email));
+      if (!limiter.check(email) || !limiter.acquire()) {
+        c.header('Retry-After', '900');
+        throw new AppError('Terlalu banyak percobaan login. Coba lagi nanti.', { status: 429, code: 'rate_limited' });
+      }
+      let account: typeof candidateAccounts.$inferSelect | undefined;
+      let validPassword = false;
+      try {
+        [account] = await db.select().from(candidateAccounts).where(eq(candidateAccounts.email, email));
+        validPassword = await verifyPassword(password, account?.passwordHash ?? dummyHash);
+      } finally {
+        limiter.release();
+      }
 
-      if (!account || !verifyPassword(password, account.passwordHash)) {
+      const demoAccountInProduction = process.env.NODE_ENV === 'production' && account?.email.endsWith('@example.com');
+      if (!account || !validPassword || demoAccountInProduction) {
         throw new AppError('Email atau password salah.', { status: 401, code: 'unauthorized' });
       }
 
@@ -106,7 +119,7 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
   );
 
   app.get('/me', async (c) => {
-    const account = await getAuthenticatedAccount(c.req.header('cookie'));
+    const account = await getAuthenticatedAccount(db, c.req.header('cookie'));
     if (!account) {
       throw new AppError('Silakan login untuk membuka detail lowongan.', {
         status: 401,
@@ -117,7 +130,7 @@ export function createCandidateAuthRouter(deps: { db: Db; secureCookies?: boolea
   });
 
   app.get('/applications', async (c) => {
-    const account = await getAuthenticatedAccount(c.req.header('cookie'));
+    const account = await getAuthenticatedAccount(db, c.req.header('cookie'));
     if (!account) {
       throw new AppError('Silakan login untuk melihat status lamaran.', {
         status: 401,
