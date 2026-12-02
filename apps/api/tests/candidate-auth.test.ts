@@ -5,12 +5,11 @@ import { makeTestApp } from './helpers.js';
 
 describe('candidate demo login', () => {
   it('lets a candidate see only application status, not HR analysis data', async () => {
-    const { app, db } = makeTestApp();
+    const { app, db } = await makeTestApp();
     const email = 'sinta.maharani@example.com';
-    db.insert(jobs)
-      .values({ id: 'fe-dev', title: 'Frontend Developer', description: 'Deskripsi lowongan.' })
-      .run();
-    db.insert(candidates)
+    await db.insert(jobs)
+      .values({ id: 'fe-dev', title: 'Frontend Developer', description: 'Deskripsi lowongan.' });
+    await db.insert(candidates)
       .values({
         id: 'application-1',
         jobId: 'fe-dev',
@@ -20,20 +19,17 @@ describe('candidate demo login', () => {
         analysisStatus: 'success',
         score: 12,
         summary: 'Data analisis HR yang tidak boleh ditampilkan.',
-      })
-      .run();
-    db.insert(candidates)
+      });
+    await db.insert(candidates)
       .values({
         id: 'other-application',
         jobId: 'fe-dev',
         name: 'Raka Pratama',
         email: 'raka.pratama@example.com',
         status: 'shortlisted',
-      })
-      .run();
-    db.insert(candidateAccounts)
-      .values({ email, name: 'Sinta Maharani', passwordHash: hashPassword('sinta') })
-      .run();
+      });
+    await db.insert(candidateAccounts)
+      .values({ email, name: 'Sinta Maharani', passwordHash: hashPassword('sinta') });
 
     const login = await app.request('/api/candidate-auth/login', {
       method: 'POST',
@@ -80,11 +76,10 @@ describe('candidate demo login', () => {
   });
 
   it('rejects invalid credentials and unauthenticated status requests', async () => {
-    const { app, db } = makeTestApp();
+    const { app, db } = await makeTestApp();
     const email = 'raka.pratama@example.com';
-    db.insert(candidateAccounts)
-      .values({ email, name: 'Raka Pratama', passwordHash: hashPassword('raka') })
-      .run();
+    await db.insert(candidateAccounts)
+      .values({ email, name: 'Raka Pratama', passwordHash: hashPassword('raka') });
 
     const login = await app.request('/api/candidate-auth/login', {
       method: 'POST',

@@ -9,9 +9,8 @@ loadEnv({ path: path.resolve(__dirname, '.env') });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // The Hono API is reached server-side via the API_URL env var; the browser
-  // only ever talks to this app's own `/api/backend/*` proxy (see
-  // src/app/api/backend/[...path]/route.ts).
+  outputFileTracingRoot: path.resolve(__dirname, '../..'),
+  transpilePackages: ['@ats/api'],
 };
 
 export default nextConfig;

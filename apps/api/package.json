@@ -3,10 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./vercel": "./dist/vercel.js"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "build": "tsc --noEmit",
+    "build": "tsc --noEmit false",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -17,16 +20,19 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
-    "better-sqlite3": "^13.2.0",
+    "@vercel/blob": "^2.9.0",
+    "@vercel/functions": "^3.12.0",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "pg": "^8.23.1",
     "unpdf": "^2.2.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

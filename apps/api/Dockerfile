@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------------------
-# Backend (Hono + Drizzle + better-sqlite3). Runs the TypeScript sources
+# Backend (Hono + Drizzle + PostgreSQL). Runs the TypeScript sources
 # directly with `tsx`, matching the local dev workflow.
 # Build context is the repository root so the pnpm workspace resolves.
 # ---------------------------------------------------------------------------
@@ -11,11 +11,8 @@ ENV CI=true
 RUN npm install -g pnpm@10.5.2
 WORKDIR /app
 
-# --- Install workspace dependencies (incl. native better-sqlite3 build) ----
+# --- Install workspace dependencies ----------------------------------------
 FROM base AS deps
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ \
-  && rm -rf /var/lib/apt/lists/*
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
@@ -31,12 +28,11 @@ COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
 COPY apps/api ./apps/api
 COPY dataset ./dataset
 
-# The SQLite file lives on a mounted volume so data survives restarts.
 ENV NODE_ENV=production \
     PORT=8787 \
-    DATABASE_PATH=/app/data/ats.db \
+    RESUME_STORAGE_PROVIDER=local \
     RESUME_STORAGE_PATH=/app/data/resumes
-VOLUME ["/app/data"]
+VOLUME ["/app/data/resumes"]
 EXPOSE 8787
 
 WORKDIR /app/apps/api

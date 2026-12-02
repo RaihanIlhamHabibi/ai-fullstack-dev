@@ -7,9 +7,8 @@ import type {
 } from './types';
 
 /**
- * Server-side API client. Only imported from React Server Components and route
- * handlers — never from `'use client'` modules — so `API_URL` stays on the
- * server and the browser never sees the backend address.
+ * Server-side API client. It calls Hono in-process on Vercel and uses API_URL
+ * for local/Docker development. It is never imported by client components.
  */
 const API_URL = process.env.API_URL ?? 'http://localhost:8787';
 
@@ -26,7 +25,14 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...init, cache: 'no-store' });
+    if (process.env.VERCEL) {
+      const api = await import('@ats/api/vercel');
+      response = await api.handle(
+        new Request(new URL(path, 'http://ats.internal'), { ...init, cache: 'no-store' }),
+      );
+    } else {
+      response = await fetch(`${API_URL}${path}`, { ...init, cache: 'no-store' });
+    }
   } catch {
     throw new ApiError(
       'Tidak dapat terhubung ke server API. Pastikan backend (apps/api) sudah berjalan.',

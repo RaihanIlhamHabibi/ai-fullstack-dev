@@ -1,32 +1,33 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import BetterSqlite3 from 'better-sqlite3';
-import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { PgDatabase } from 'drizzle-orm/pg-core';
+import { Pool } from 'pg';
 import * as schema from './schema.js';
 
-export type Db = BetterSQLite3Database<typeof schema>;
+export type Db = PgDatabase<any, typeof schema>;
+type RuntimeDb = NodePgDatabase<typeof schema>;
 
 export interface DatabaseHandle {
-  db: Db;
-  sqlite: BetterSqlite3.Database;
+  db: RuntimeDb;
+  pool: Pool;
 }
 
-/** Open (or create) a SQLite database and return a Drizzle client bound to it. */
-export function createDb(databasePath: string): DatabaseHandle {
-  if (databasePath !== ':memory:') {
-    fs.mkdirSync(path.dirname(path.resolve(databasePath)), { recursive: true });
+export function createDb(connectionString: string): DatabaseHandle {
+  if (!connectionString) {
+    throw new Error('DATABASE_URL is required to connect to PostgreSQL.');
   }
 
-  const sqlite = new BetterSqlite3(databasePath);
-  sqlite.pragma('journal_mode = WAL');
-  sqlite.pragma('foreign_keys = ON');
+  const pool = new Pool({
+    connectionString,
+    max: process.env.VERCEL ? 1 : 10,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+  });
+  pool.on('error', (error) => console.error('[db] idle PostgreSQL client error:', error));
 
-  const db = drizzle(sqlite, { schema });
-  return { db, sqlite };
+  return { db: drizzle(pool, { schema }), pool };
 }
 
-/** Apply all pending migrations from the given folder. Safe to run on every boot. */
-export function migrateDb(db: Db, migrationsFolder: string): void {
-  migrate(db, { migrationsFolder });
+export async function migrateDb(db: RuntimeDb, migrationsFolder: string): Promise<void> {
+  await migrate(db, { migrationsFolder });
 }

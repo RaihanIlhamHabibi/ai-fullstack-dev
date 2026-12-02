@@ -1,20 +1,25 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 /**
- * Thin same-origin proxy to the Hono API.
+ * Same-origin API entry point: Hono runs in-process on Vercel, and local
+ * development proxies to the separately running API service.
  *
- * The browser always calls `/api/backend/*` on this Next.js server; we forward
- * the request to `${API_URL}/api/*` using the server-side `API_URL` env var.
- * Benefits: no CORS configuration needed, and the backend address/config never
- * leaks into the client bundle.
+ * The browser never receives the backend address or server-side configuration.
  */
 const API_URL = process.env.API_URL ?? 'http://localhost:8787';
 
 export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
+  if (process.env.VERCEL) {
+    const api = await import('@ats/api/vercel');
+    return api.handle(request);
+  }
+
   const { path } = await context.params;
   const target = `${API_URL}/api/${path.map(encodeURIComponent).join('/')}${request.nextUrl.search}`;
 

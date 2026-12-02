@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 export type RequirementType = 'must' | 'preferred' | 'optional' | 'bonus';
 export type CandidateStatus = 'new' | 'shortlisted' | 'rejected';
@@ -18,11 +18,11 @@ const idColumn = () =>
     .$defaultFn(() => crypto.randomUUID());
 
 const createdAtColumn = () =>
-  integer('created_at', { mode: 'timestamp_ms' })
+  timestamp('created_at', { withTimezone: true, mode: 'date' })
     .notNull()
-    .$defaultFn(() => new Date());
+    .defaultNow();
 
-export const jobs = sqliteTable('jobs', {
+export const jobs = pgTable('jobs', {
   id: idColumn(),
   title: text('title').notNull(),
   description: text('description').notNull(),
@@ -32,32 +32,32 @@ export const jobs = sqliteTable('jobs', {
   createdAt: createdAtColumn(),
 });
 
-export const candidateAccounts = sqliteTable('candidate_accounts', {
+export const candidateAccounts = pgTable('candidate_accounts', {
   email: text('email').primaryKey(),
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   createdAt: createdAtColumn(),
 });
 
-export const candidateSessions = sqliteTable('candidate_sessions', {
+export const candidateSessions = pgTable('candidate_sessions', {
   tokenHash: text('token_hash').primaryKey(),
   accountEmail: text('account_email')
     .notNull()
     .references(() => candidateAccounts.email, { onDelete: 'cascade' }),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
 });
 
-export const hrSessions = sqliteTable(
+export const hrSessions = pgTable(
   'hr_sessions',
   {
     tokenHash: text('token_hash').primaryKey(),
     accountEmail: text('account_email').notNull(),
-    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
-  (t) => [index('hr_sessions_expires_at_idx').on(t.expiresAt)],
+  (table) => [index('hr_sessions_expires_at_idx').on(table.expiresAt)],
 );
 
-export const requirements = sqliteTable(
+export const requirements = pgTable(
   'requirements',
   {
     id: idColumn(),
@@ -65,13 +65,13 @@ export const requirements = sqliteTable(
       .notNull()
       .references(() => jobs.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
-    type: text('type', { enum: ['must', 'preferred', 'optional', 'bonus'] }).notNull(),
+    type: text('type').$type<RequirementType>().notNull(),
     position: integer('position').notNull().default(0),
   },
-  (t) => [index('requirements_job_id_idx').on(t.jobId)],
+  (table) => [index('requirements_job_id_idx').on(table.jobId)],
 );
 
-export const candidates = sqliteTable(
+export const candidates = pgTable(
   'candidates',
   {
     id: idColumn(),
@@ -83,30 +83,29 @@ export const candidates = sqliteTable(
     resumeFileName: text('resume_file_name'),
     resumeStorageKey: text('resume_storage_key'),
     resumeText: text('resume_text'),
-    status: text('status', { enum: ['new', 'shortlisted', 'rejected'] })
-      .notNull()
-      .default('new'),
-    analysisStatus: text('analysis_status', { enum: ['pending', 'success', 'failed'] })
+    status: text('status').$type<CandidateStatus>().notNull().default('new'),
+    analysisStatus: text('analysis_status')
+      .$type<AnalysisStatus>()
       .notNull()
       .default('pending'),
     analysisError: text('analysis_error'),
     analysisAttempts: integer('analysis_attempts').notNull().default(0),
     score: integer('score'),
     summary: text('summary'),
-    profile: text('profile', { mode: 'json' }).$type<CandidateProfile | null>(),
+    profile: jsonb('profile').$type<CandidateProfile | null>(),
     createdAt: createdAtColumn(),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
       .notNull()
-      .$defaultFn(() => new Date()),
-    analyzedAt: integer('analyzed_at', { mode: 'timestamp_ms' }),
+      .defaultNow(),
+    analyzedAt: timestamp('analyzed_at', { withTimezone: true, mode: 'date' }),
   },
-  (t) => [
-    index('candidates_job_id_idx').on(t.jobId),
-    index('candidates_status_idx').on(t.status),
+  (table) => [
+    index('candidates_job_id_idx').on(table.jobId),
+    index('candidates_status_idx').on(table.status),
   ],
 );
 
-export const requirementAnalyses = sqliteTable(
+export const requirementAnalyses = pgTable(
   'requirement_analyses',
   {
     id: idColumn(),
@@ -116,11 +115,11 @@ export const requirementAnalyses = sqliteTable(
     requirementId: text('requirement_id')
       .notNull()
       .references(() => requirements.id, { onDelete: 'cascade' }),
-    verdict: text('verdict', { enum: ['met', 'partial', 'not_met'] }).notNull(),
+    verdict: text('verdict').$type<Verdict>().notNull(),
     evidence: text('evidence'),
     createdAt: createdAtColumn(),
   },
-  (t) => [index('requirement_analyses_candidate_id_idx').on(t.candidateId)],
+  (table) => [index('requirement_analyses_candidate_id_idx').on(table.candidateId)],
 );
 
 export type Job = typeof jobs.$inferSelect;

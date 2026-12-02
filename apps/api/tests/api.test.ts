@@ -10,7 +10,7 @@ import {
   waitForAnalysis,
 } from './helpers.js';
 
-type App = ReturnType<typeof makeTestApp>['app'];
+type App = Awaited<ReturnType<typeof makeTestApp>>['app'];
 
 const jobPayload = {
   title: 'Frontend Developer',
@@ -59,7 +59,7 @@ async function apply(
 
 describe('GET /api/health', () => {
   it('reports the active LLM provider', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: boolean; llm: string };
@@ -70,7 +70,7 @@ describe('GET /api/health', () => {
 
 describe('HR authentication', () => {
   it('requires an authenticated HR session to create jobs', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await app.request('/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -81,7 +81,7 @@ describe('HR authentication', () => {
   });
 
   it('authenticates the configured HR account', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const login = await app.request('/api/hr-auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -103,7 +103,7 @@ describe('HR authentication', () => {
   });
 
   it('protects candidate records and original CV downloads', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
@@ -116,7 +116,7 @@ describe('HR authentication', () => {
 
 describe('jobs', () => {
   it('only exposes candidate counts to authenticated HR', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
@@ -140,7 +140,7 @@ describe('jobs', () => {
   });
 
   it('creates a job and returns it with its requirements', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const id = await createJob(app);
 
     const res = await app.request(`/api/jobs/${id}`);
@@ -162,7 +162,7 @@ describe('jobs', () => {
   });
 
   it('allows creating a job without optional job details', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const payload = {
       ...jobPayload,
       responsibilities: undefined,
@@ -189,7 +189,7 @@ describe('jobs', () => {
   });
 
   it('accepts all requirement priorities and maps legacy nice to optional', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await hrRequest(app, '/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -219,7 +219,7 @@ describe('jobs', () => {
   });
 
   it('rejects an invalid payload with the standard error envelope', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await hrRequest(app, '/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -231,7 +231,7 @@ describe('jobs', () => {
   });
 
   it('returns 404 for an unknown job', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await app.request('/api/jobs/tidak-ada');
     expect(res.status).toBe(404);
   });
@@ -239,7 +239,7 @@ describe('jobs', () => {
 
 describe('applying with a CV', () => {
   it('stores the uploaded original PDF for authenticated HR download', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
@@ -256,7 +256,7 @@ describe('applying with a CV', () => {
   });
 
   it('accepts a PDF and exposes the analysis result to HR', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
@@ -274,7 +274,7 @@ describe('applying with a CV', () => {
   });
 
   it('rejects a non-PDF upload with 415', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const fd = new FormData();
     fd.set('name', 'Bukan Pdf');
@@ -286,7 +286,7 @@ describe('applying with a CV', () => {
   });
 
   it('rejects a submission without a file', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const fd = new FormData();
     fd.set('name', 'Tanpa File');
@@ -297,7 +297,7 @@ describe('applying with a CV', () => {
   });
 
   it('rejects an invalid email', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const fd = new FormData();
     fd.set('name', 'Email Salah');
@@ -309,7 +309,7 @@ describe('applying with a CV', () => {
   });
 
   it('returns 404 when applying to an unknown job', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const fd = new FormData();
     fd.set('name', 'Raka Pratama');
     fd.set('email', 'raka@example.com');
@@ -338,7 +338,7 @@ describe('HR review of candidates', () => {
         };
       },
     };
-    const { app } = makeTestApp({ llm: failingMustLlm });
+    const { app } = await makeTestApp({ llm: failingMustLlm });
     const jobId = await createJobWithPayload(app, {
       ...jobPayload,
       requirements: [
@@ -367,7 +367,7 @@ describe('HR review of candidates', () => {
   });
 
   it('sorts candidates by score (best first) and filters by status', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const first = await apply(app, jobId, 'fe-01-raka-pratama.pdf', 'Raka', 'raka@example.com');
     const second = await apply(app, jobId, 'fe-02-sinta-maharani.pdf', 'Sinta', 'sinta@example.com');
@@ -386,7 +386,7 @@ describe('HR review of candidates', () => {
   });
 
   it('updates a candidate status and rejects an invalid value', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 
@@ -406,13 +406,13 @@ describe('HR review of candidates', () => {
   });
 
   it('returns 404 for an unknown candidate', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await hrRequest(app, '/api/candidates/tidak-ada');
     expect(res.status).toBe(404);
   });
 
   it('returns 404 for an unknown route', async () => {
-    const { app } = makeTestApp();
+    const { app } = await makeTestApp();
     const res = await app.request('/api/tidak-ada');
     expect(res.status).toBe(404);
   });
@@ -427,7 +427,7 @@ describe('LLM failures', () => {
   };
 
   it('records a failed analysis without crashing and allows a re-run', async () => {
-    const { app } = makeTestApp({ llm: failing, maxRetries: 0 });
+    const { app } = await makeTestApp({ llm: failing, maxRetries: 0 });
     const jobId = await createJob(app);
     const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
 

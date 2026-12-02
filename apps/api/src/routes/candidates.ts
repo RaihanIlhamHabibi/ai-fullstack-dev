@@ -9,14 +9,14 @@ import { idParamSchema, updateStatusSchema } from '../schemas/job.js';
 import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
 import { requireHrAuth } from '../services/auth/hr.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
-import { readResume, resumeContentDisposition } from '../services/resume-storage.js';
+import { resumeContentDisposition, type ResumeStorage } from '../services/resume-storage.js';
 
 export interface CandidatesRouterDeps {
   db: Db;
   analysis: AnalysisDeps;
   hrAdminEmail?: string;
   hrAdminPassword?: string;
-  resumeStoragePath: string;
+  resumeStorage: ResumeStorage;
 }
 
 export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
@@ -105,7 +105,7 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
         throw new NotFoundError('Berkas CV asli tidak tersedia untuk lamaran ini');
       }
 
-      const data = await readResume(deps.resumeStoragePath, candidate.resumeStorageKey);
+      const data = await deps.resumeStorage.readResume(candidate.resumeStorageKey);
       c.header('Content-Type', 'application/pdf');
       c.header(
         'Content-Disposition',
@@ -151,9 +151,9 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
         .update(candidates)
         .set({ analysisStatus: 'pending', analysisError: null, updatedAt: new Date() })
         .where(and(eq(candidates.id, id), eq(candidates.analysisStatus, 'failed')))
-        .run();
+        .returning({ id: candidates.id });
 
-      if (update.changes === 0) {
+      if (update.length === 0) {
         throw new ConflictError('Analisis ulang hanya tersedia jika analisis sebelumnya gagal.');
       }
 

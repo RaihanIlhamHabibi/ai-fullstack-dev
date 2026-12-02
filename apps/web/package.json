@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
+    "vercel-build": "pnpm --filter @ats/api build && pnpm --filter @ats/api db:migrate && pnpm --filter @ats/api seed && next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ats/api": "workspace:^",
     "dotenv": "^18.0.10",
     "lucide-react": "^1.85.0",
     "next": "16.4.6",

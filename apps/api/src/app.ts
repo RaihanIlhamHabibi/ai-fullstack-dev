@@ -11,6 +11,7 @@ import { createCandidatesRouter } from './routes/candidates.js';
 import { createHrAuthRouter } from './routes/hr-auth.js';
 import { createJobsRouter } from './routes/jobs.js';
 import type { AnalysisDeps } from './services/analyze.js';
+import type { ResumeStorage } from './services/resume-storage.js';
 
 export interface AppOptions {
   db: Db;
@@ -20,7 +21,7 @@ export interface AppOptions {
   maxUploadBytes?: number;
   hrAdminEmail?: string;
   hrAdminPassword?: string;
-  resumeStoragePath?: string;
+  resumeStorage: ResumeStorage;
   logRequests?: boolean;
 }
 
@@ -60,7 +61,7 @@ export function createApp(options: AppOptions): Hono {
       maxUploadBytes: options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD,
       hrAdminEmail: options.hrAdminEmail,
       hrAdminPassword: options.hrAdminPassword,
-      resumeStoragePath: options.resumeStoragePath ?? './data/resumes',
+      resumeStorage: options.resumeStorage,
     }),
   );
   app.route(
@@ -70,7 +71,7 @@ export function createApp(options: AppOptions): Hono {
       analysis: options.analysis,
       hrAdminEmail: options.hrAdminEmail,
       hrAdminPassword: options.hrAdminPassword,
-      resumeStoragePath: options.resumeStoragePath ?? './data/resumes',
+      resumeStorage: options.resumeStorage,
     }),
   );
   app.route(

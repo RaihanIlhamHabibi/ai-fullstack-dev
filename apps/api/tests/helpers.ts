@@ -2,27 +2,34 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterEach } from 'vitest';
 import { createApp } from '../src/app.js';
-import { createDb, migrateDb } from '../src/db/index.js';
+import type { Db } from '../src/db/index.js';
+import * as schema from '../src/db/schema.js';
 import { hrSessions } from '../src/db/schema.js';
 import type { AnalysisDeps } from '../src/services/analyze.js';
 import { hashSessionToken } from '../src/services/auth/session.js';
 import type { LlmProvider } from '../src/services/llm/index.js';
 import { createMockProvider } from '../src/services/llm/mock.js';
+import { createResumeStorage } from '../src/services/resume-storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const migrationsFolder = path.resolve(here, '../drizzle');
+export const migrationsFolder = path.resolve(here, '../drizzle-pg');
 export const datasetDir = path.resolve(here, '../../../dataset');
 export const cvPath = (file: string): string => path.join(datasetDir, 'cvs', file);
 
 const silentLogger = { info() {}, warn() {}, error() {} };
+const testDatabases: PGlite[] = [];
 export const TEST_HR_EMAIL = 'hr@example.com';
 export const TEST_HR_PASSWORD = 'test-hr-password';
 export const TEST_HR_COOKIE = 'ats_hr_session=test-hr-session-token';
 const testStorageDirectories = new Set<string>();
 
-afterEach(() => {
+afterEach(async () => {
+  await Promise.all(testDatabases.splice(0).map((database) => database.close()));
   for (const directory of testStorageDirectories) {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -35,19 +42,21 @@ export interface TestAppOptions {
   timeoutMs?: number;
 }
 
-/** Build the app against a fresh in-memory SQLite DB (schema applied). */
-export function makeTestApp(options: TestAppOptions = {}) {
-  const { db } = createDb(':memory:');
-  migrateDb(db, migrationsFolder);
+/** Build the app against a fresh in-memory PostgreSQL DB (schema applied). */
+export async function makeTestApp(options: TestAppOptions = {}) {
+  const client = new PGlite();
+  testDatabases.push(client);
+  const pgliteDb = drizzle(client, { schema });
+  await migrate(pgliteDb, { migrationsFolder });
+  const db = pgliteDb as unknown as Db;
   const resumeStoragePath = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-resume-test-'));
   testStorageDirectories.add(resumeStoragePath);
-  db.insert(hrSessions)
+  await db.insert(hrSessions)
     .values({
       tokenHash: hashSessionToken('test-hr-session-token'),
       accountEmail: TEST_HR_EMAIL,
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-    })
-    .run();
+    });
 
   const analysis: AnalysisDeps = {
     db,
@@ -62,7 +71,7 @@ export function makeTestApp(options: TestAppOptions = {}) {
     analysis,
     hrAdminEmail: TEST_HR_EMAIL,
     hrAdminPassword: TEST_HR_PASSWORD,
-    resumeStoragePath,
+    resumeStorage: createResumeStorage('local', resumeStoragePath),
     logRequests: false,
   });
   return { app, db, analysis, resumeStoragePath };

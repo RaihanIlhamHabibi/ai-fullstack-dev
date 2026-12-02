@@ -2,17 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
-import { env } from '../env.js';
+import { env, requireDatabaseUrl } from '../env.js';
 import { createDb, migrateDb } from './index.js';
 import { candidateAccounts, candidates, jobs, requirements, type RequirementType } from './schema.js';
 import { analyzeCandidate, type AnalysisDeps } from '../services/analyze.js';
 import { hashPassword } from '../services/auth/password.js';
 import { createLlmProvider } from '../services/llm/index.js';
 import { extractPdfText } from '../services/pdf.js';
-import { deleteResume, saveResume } from '../services/resume-storage.js';
+import { createResumeStorage, type ResumeStorage } from '../services/resume-storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationsFolder = path.resolve(here, '../../drizzle');
+const migrationsFolder = path.resolve(here, '../../drizzle-pg');
 const datasetDir = path.resolve(here, '../../../../dataset');
 
 interface DatasetJob {
@@ -47,16 +47,15 @@ async function seedJobs(db: ReturnType<typeof createDb>['db']): Promise<void> {
       console.log(`skip  job ${item.id} (sudah ada)`);
       continue;
     }
-    db.transaction((tx) => {
-      tx.insert(jobs).values({ id: item.id, title: item.title, description: item.description }).run();
-      tx.insert(requirements)
+    await db.transaction(async (tx) => {
+      await tx.insert(jobs).values({ id: item.id, title: item.title, description: item.description });
+      await tx.insert(requirements)
         .values(
           item.requirements.map((r, position) => {
             const type: RequirementType = r.type === 'nice' ? 'optional' : 'must';
             return { jobId: item.id, text: r.text, type, position };
           }),
-        )
-        .run();
+        );
     });
     console.log(`seed  job ${item.id} (${item.title})`);
   }
@@ -87,6 +86,7 @@ async function seedDemoAccounts(db: ReturnType<typeof createDb>['db']): Promise<
 async function seedCandidates(
   db: ReturnType<typeof createDb>['db'],
   analysis: AnalysisDeps,
+  resumeStorage: ResumeStorage,
 ): Promise<void> {
   const cvDir = path.join(datasetDir, 'cvs');
   if (!fs.existsSync(cvDir)) {
@@ -109,7 +109,7 @@ async function seedCandidates(
     const pdf = fs.readFileSync(path.join(cvDir, file));
     if (existing) {
       if (!existing.resumeStorageKey) {
-        const resumeStorageKey = await saveResume(env.RESUME_STORAGE_PATH, existing.id, pdf);
+        const resumeStorageKey = await resumeStorage.saveResume(existing.id, pdf);
         await db
           .update(candidates)
           .set({ resumeStorageKey })
@@ -129,7 +129,7 @@ async function seedCandidates(
     }
 
     const id = crypto.randomUUID();
-    const resumeStorageKey = await saveResume(env.RESUME_STORAGE_PATH, id, pdf);
+    const resumeStorageKey = await resumeStorage.saveResume(id, pdf);
     try {
       await db.insert(candidates).values({
         id,
@@ -142,7 +142,7 @@ async function seedCandidates(
         analysisStatus: 'pending',
       });
     } catch (error) {
-      await deleteResume(env.RESUME_STORAGE_PATH, resumeStorageKey);
+      await resumeStorage.deleteResume(resumeStorageKey);
       throw error;
     }
 
@@ -152,34 +152,38 @@ async function seedCandidates(
 }
 
 async function main(): Promise<void> {
-  const { db, sqlite } = createDb(env.DATABASE_PATH);
-  migrateDb(db, migrationsFolder);
+  const { db, pool } = createDb(requireDatabaseUrl(env));
+  const resumeStorage = createResumeStorage(env.RESUME_STORAGE_PROVIDER, env.RESUME_STORAGE_PATH);
+  try {
+    await migrateDb(db, migrationsFolder);
 
-  await seedJobs(db);
-  await seedDemoAccounts(db);
+    await seedJobs(db);
+    await seedDemoAccounts(db);
 
-  if (process.env.SEED_CANDIDATES === 'true') {
-    const llm = createLlmProvider({
-      provider: env.LLM_PROVIDER,
-      geminiApiKey: env.GEMINI_API_KEY,
-      geminiModel: env.GEMINI_MODEL,
-      openrouterApiKey: env.OPENROUTER_API_KEY,
-      openrouterModel: env.OPENROUTER_MODEL,
-      openrouterBaseUrl: env.OPENROUTER_BASE_URL,
-    });
-    const analysis: AnalysisDeps = {
-      db,
-      llm,
-      timeoutMs: env.LLM_TIMEOUT_MS,
-      maxRetries: env.LLM_MAX_RETRIES,
-      logger: console,
-    };
-    console.log(`\nMenganalisis CV dummy dengan provider: ${llm.name}\n`);
-    await seedCandidates(db, analysis);
+    if (process.env.SEED_CANDIDATES === 'true') {
+      const llm = createLlmProvider({
+        provider: env.LLM_PROVIDER,
+        geminiApiKey: env.GEMINI_API_KEY,
+        geminiModel: env.GEMINI_MODEL,
+        openrouterApiKey: env.OPENROUTER_API_KEY,
+        openrouterModel: env.OPENROUTER_MODEL,
+        openrouterBaseUrl: env.OPENROUTER_BASE_URL,
+      });
+      const analysis: AnalysisDeps = {
+        db,
+        llm,
+        timeoutMs: env.LLM_TIMEOUT_MS,
+        maxRetries: env.LLM_MAX_RETRIES,
+        logger: console,
+      };
+      console.log(`\nMenganalisis CV dummy dengan provider: ${llm.name}\n`);
+      await seedCandidates(db, analysis, resumeStorage);
+    }
+
+    console.log('\nSeed selesai.');
+  } finally {
+    await pool.end();
   }
-
-  sqlite.close();
-  console.log('\nSeed selesai.');
 }
 
 main().catch((error) => {

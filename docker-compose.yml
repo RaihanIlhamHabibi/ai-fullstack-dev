@@ -1,13 +1,31 @@
 # =============================================================================
 # ATS AI Fullstack - run everything with:  docker compose up --build
 #
-# - api : Hono backend + SQLite (data persisted in the `ats-data` volume)
+# - db  : PostgreSQL (data persisted in the `ats-postgres-data` volume)
+# - api : Hono backend + PostgreSQL + local CV storage
 # - web : Next.js frontend, reaches the API over the internal network
 #
 # Secrets (e.g. GEMINI_API_KEY) are injected at RUNTIME via `env_file`/env and
 # are never baked into the images. Copy `.env.example` to `.env` first.
 # =============================================================================
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ats}
+      POSTGRES_USER: ${POSTGRES_USER:-ats}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ats-local-only}
+    volumes:
+      - ats-postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ats} -d ${POSTGRES_DB:-ats}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -18,12 +36,15 @@ services:
     environment:
       NODE_ENV: production
       PORT: "8787"
-      # Persisted on the named volume below (survives restarts / rebuilds).
-      DATABASE_PATH: /app/data/ats.db
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ats}:${POSTGRES_PASSWORD:-ats-local-only}@db:5432/${POSTGRES_DB:-ats}
+      RESUME_STORAGE_PROVIDER: local
       RESUME_STORAGE_PATH: /app/data/resumes
       CORS_ORIGIN: "*"
     volumes:
-      - ats-data:/app/data
+      - ats-resume-data:/app/data/resumes
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8787:8787"
     restart: unless-stopped
@@ -45,4 +66,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  ats-data:
+  ats-postgres-data:
+  ats-resume-data:

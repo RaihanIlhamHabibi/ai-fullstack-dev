@@ -10,7 +10,7 @@ import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
 import { getAuthenticatedHrEmail, requireHrAuth } from '../services/auth/hr.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
 import { extractPdfText, isPdfFile } from '../services/pdf.js';
-import { deleteResume, saveResume } from '../services/resume-storage.js';
+import type { ResumeStorage } from '../services/resume-storage.js';
 
 export interface JobsRouterDeps {
   db: Db;
@@ -18,7 +18,7 @@ export interface JobsRouterDeps {
   maxUploadBytes: number;
   hrAdminEmail?: string;
   hrAdminPassword?: string;
-  resumeStoragePath: string;
+  resumeStorage: ResumeStorage;
 }
 
 const requirementDto = (r: { id: string; text: string; type: string; position: number }) => ({
@@ -76,8 +76,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       const body = c.req.valid('json');
       const jobId = crypto.randomUUID();
 
-      db.transaction((tx) => {
-        tx.insert(jobs)
+      await db.transaction(async (tx) => {
+        await tx.insert(jobs)
           .values({
             id: jobId,
             title: body.title,
@@ -85,9 +85,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
             responsibilities: body.responsibilities || null,
             additionalConditions: body.additionalConditions || null,
             benefits: body.benefits || null,
-          })
-          .run();
-        tx.insert(requirements)
+          });
+        await tx.insert(requirements)
           .values(
             body.requirements.map((r, position) => ({
               jobId,
@@ -95,8 +94,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
               type: r.type,
               position,
             })),
-          )
-          .run();
+          );
       });
 
       const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
@@ -255,11 +253,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
       const resumeText = await extractPdfText(buffer.slice(0));
 
       const candidateId = crypto.randomUUID();
-      const resumeStorageKey = await saveResume(
-        deps.resumeStoragePath,
-        candidateId,
-        buffer,
-      );
+      const resumeStorageKey = await deps.resumeStorage.saveResume(candidateId, buffer);
       try {
         await db.insert(candidates).values({
           id: candidateId,
@@ -272,7 +266,7 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
           analysisStatus: 'pending',
         });
       } catch (error) {
-        await deleteResume(deps.resumeStoragePath, resumeStorageKey);
+        await deps.resumeStorage.deleteResume(resumeStorageKey);
         throw error;
       }
 

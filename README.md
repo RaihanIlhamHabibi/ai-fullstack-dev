@@ -16,7 +16,7 @@ Repo ini berbentuk **monorepo pnpm** dengan dua aplikasi:
 ```
 ats/
 ├─ apps/
-│  ├─ api/     # Backend: Hono + Drizzle ORM + SQLite + integrasi LLM
+│  ├─ api/     # Backend: Hono + Drizzle ORM + PostgreSQL + integrasi LLM
 │  └─ web/     # Frontend: Next.js (App Router) + TypeScript + Tailwind
 ├─ dataset/    # jobs.json (2 lowongan) + cvs/ (8 CV PDF dummy)
 ├─ docker-compose.yml
@@ -34,25 +34,28 @@ ats/
 - (Opsional) **Docker + Docker Compose** untuk menjalankan lewat container
 - **API key LLM gratis** — Google AI Studio (Gemini) **atau** OpenRouter (wajib untuk analisis AI nyata)
 
-### 1a. Menjalankan secara lokal (tanpa Docker)
+### 1a. Menjalankan aplikasi lokal (database via Docker atau Neon)
 
 ```bash
 # 1. Install dependensi (dari root repo)
 pnpm install
 
-# 2. Siapkan environment
+# 2. Siapkan PostgreSQL lokal (atau gunakan Neon)
+docker compose up -d db
+
+# 3. Siapkan environment
 cp .env.example .env
 #    Buka .env lalu pilih provider LLM:
 #    LLM_PROVIDER=gemini       + GEMINI_API_KEY=...        (rekomendasi, gratis)
 #    LLM_PROVIDER=openrouter   + OPENROUTER_API_KEY=...    (model :free)
 #    LLM_PROVIDER=mock         (tanpa API key; hanya demo/test offline, bukan AI nyata)
-#    Isi juga HR_ADMIN_EMAIL dan HR_ADMIN_PASSWORD untuk mengaktifkan portal HR.
+#    Isi DATABASE_URL, HR_ADMIN_EMAIL, dan HR_ADMIN_PASSWORD.
 
-# 3. Terapkan migrasi + seed 2 lowongan & 8 kandidat dari dataset
-pnpm db:migrate          # membuat tabel di SQLite
+# 4. Terapkan migrasi + seed 2 lowongan & akun demo kandidat
+pnpm db:migrate
 pnpm seed                # menambah 2 lowongan (kandidat dummy opsional, lihat di bawah)
 
-# 4. Jalankan backend + frontend sekaligus
+# 5. Jalankan backend + frontend sekaligus
 pnpm dev
 ```
 
@@ -90,13 +93,13 @@ docker compose up --build
 
 Yang terjadi saat `docker compose up --build`:
 
-1. **api** dibangun dari `apps/api/Dockerfile`, menjalankan migrasi, melakukan seed
+1. **db** memakai PostgreSQL dengan volume bernama `ats-postgres-data`.
+2. **api** dibangun dari `apps/api/Dockerfile`, menunggu PostgreSQL sehat, menjalankan migrasi, melakukan seed
    2 lowongan (idempoten), lalu menyalakan server Hono di port `8787`.
-2. **web** dibangun dari `apps/web/Dockerfile` (Next.js production build) dan
+3. **web** dibangun dari `apps/web/Dockerfile` (Next.js production build) dan
    mengakses API lewat jaringan internal Compose (`API_URL=http://api:8787`).
-3. Database SQLite (`/app/data/ats.db`) dan PDF CV asli (`/app/data/resumes`)
-   disimpan pada **named volume** `ats-data`, sehingga data tetap ada setelah
-   restart atau rebuild.
+4. Database PostgreSQL dan PDF CV asli masing-masing disimpan pada named volume
+   agar tetap ada setelah restart atau rebuild.
 
 **Rahasia tidak masuk ke image.** API key di-inject saat runtime lewat
 `env_file: .env` di `docker-compose.yml`, bukan ditulis ke Dockerfile/image.
@@ -109,13 +112,35 @@ docker compose down          # stop container (data tetap tersimpan di volume)
 docker compose down -v       # stop + hapus volume (reset data)
 ```
 
-### 1c. Perintah lain
+### 1c. Deploy ke Vercel melalui GitHub
+
+1. Import repository GitHub ke Vercel dan pilih **Root Directory** `apps/web`.
+2. `apps/web/vercel.json` mengatur install dan build command. Build Vercel menjalankan
+   migrasi PostgreSQL, seed idempoten untuk lowongan/akun demo, lalu build Next.js.
+3. Hubungkan Neon dan Vercel Blob, lalu set environment variables:
+   - `DATABASE_URL` (atau `POSTGRES_URL`) — connection string Neon, gunakan pooled URL.
+   - `RESUME_STORAGE_PROVIDER=vercel_blob`.
+   - `BLOB_READ_WRITE_TOKEN` — token store Blob private yang terhubung.
+   - `LLM_PROVIDER=gemini` dan `GEMINI_API_KEY`.
+   - `HR_ADMIN_EMAIL` dan `HR_ADMIN_PASSWORD` — kredensial HR rahasia.
+   - `LLM_TIMEOUT_MS=12000` dan `LLM_MAX_RETRIES=1` agar analisis background
+     tetap di bawah batas durasi function 60 detik.
+4. Set variabel untuk Production dan Preview. Sebaiknya gunakan database Neon terpisah
+   untuk Preview agar deployment preview tidak mengubah data production.
+5. Setelah import, push ke branch production yang dipilih (umumnya `main`) akan memicu
+   deployment otomatis. `API_URL` tidak diperlukan di Vercel karena Hono dijalankan
+   dalam route handler Next.js.
+
+Jangan commit `.env` atau menaruh API key di variabel `NEXT_PUBLIC_*`.
+
+### 1d. Perintah lain
 
 ```bash
 pnpm test          # menjalankan seluruh test backend (vitest)
 pnpm typecheck     # type-check kedua aplikasi
 pnpm build         # build backend (tsc) + frontend (next build)
 pnpm db:generate   # generate migrasi baru dari perubahan schema Drizzle
+pnpm db:migrate    # terapkan migrasi PostgreSQL
 ```
 
 ---
@@ -129,7 +154,7 @@ pnpm db:generate   # generate migrasi baru dari perubahan schema Drizzle
 | Frontend    | Next.js 16 (App Router, Server Components), React 19, TypeScript, Tailwind CSS v4 |
 | Backend     | Hono + `@hono/node-server`, TypeScript (dijalankan via `tsx`) |
 | Validasi    | Zod v4 (`@hono/zod-validator` untuk request, schema terpisah untuk output LLM) |
-| Database    | SQLite (`better-sqlite3`) + Drizzle ORM (migrasi via drizzle-kit) |
+| Database    | PostgreSQL (Neon di Vercel, PostgreSQL lokal di Docker) + Drizzle ORM |
 | Ekstraksi PDF | `unpdf`                                                   |
 | LLM         | Google Gemini 3.5 Flash-Lite (structured output), OpenRouter, atau `mock` (offline) |
 
@@ -145,7 +170,7 @@ services/pdf.ts     # cek magic-byte %PDF + ekstraksi teks (deteksi PDF scan)
 services/analyze.ts # orkestrasi analisis + persistensi atomik
 services/llm/       # abstraksi provider: gemini.ts | openrouter.ts | mock.ts | index.ts
 schemas/analysis.ts # skema output LLM + normalisasi toleran
-db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
+db/schema.ts        # skema PostgreSQL: jobs, requirements, candidates, sessions
 ```
 
 ### Model data
@@ -158,8 +183,8 @@ db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
 - `candidate_accounts` / `candidate_sessions` — akun demo kandidat dan sesi login
   berbasis cookie `HttpOnly`; kandidat hanya melihat status lamaran milik email akunnya.
 - `hr_sessions` — sesi akun HR yang diizinkan, dengan hash token dan waktu kedaluwarsa.
-- `candidates.resume_storage_key` — referensi UUID untuk PDF asli yang disimpan di
-  `RESUME_STORAGE_PATH`; database tidak menyimpan isi berkas.
+- `candidates.resume_storage_key` — referensi UUID untuk PDF asli; database tidak
+  menyimpan isi berkas. Docker memakai disk pada volume, Vercel memakai private Blob.
 - `requirement_analyses` — hasil per-requirement (`verdict` ∈ {`met`,`partial`,`not_met`} +
   `evidence` berupa kutipan CV).
 
@@ -170,8 +195,8 @@ db/schema.ts        # tabel jobs, requirements, candidates, requirement_analyses
    - Bukan PDF (`magic byte` ≠ `%PDF-`) → **415** dengan pesan "Hanya file PDF yang diterima…".
    - PDF rusak / hasil scan tanpa text layer → **422** dengan pesan jelas.
    - Terlalu besar (> `MAX_UPLOAD_BYTES`, default 5 MB) → **413**.
-3. Teks CV diekstrak dengan `unpdf`; PDF asli disimpan terpisah di direktori
-   `RESUME_STORAGE_PATH`, sedangkan database menyimpan storage key dan teks CV.
+3. Teks CV diekstrak dengan `unpdf`; PDF asli disimpan terpisah di disk lokal
+   (Docker) atau private Vercel Blob, sedangkan database menyimpan storage key dan teks CV.
    Lamaran disimpan dengan `analysis_status = pending`, lalu **respons HTTP langsung
    dikembalikan** (analisis dijadwalkan _fire-and-forget_).
 4. **Analisis berjalan di latar belakang** (`scheduleAnalysis`):
@@ -225,9 +250,8 @@ menampilkan skor/verdict.
 - PDF lama yang tidak pernah disimpan tidak dapat dipulihkan dari teks ekstraksi.
   Jika kandidat dataset sudah ada tanpa berkas, `SEED_CANDIDATES=true pnpm seed`
   dapat mengisi berkas dari PDF dataset yang cocok.
-- Penyimpanan berkas memerlukan disk persisten. Docker memakai named volume `ats-data`;
-  untuk hosting, arahkan `RESUME_STORAGE_PATH` ke volume persisten. Filesystem sementara
-  serverless seperti Vercel tidak cocok untuk penyimpanan PDF jangka panjang.
+- Docker menyimpan berkas pada named volume; Vercel memakai Blob private. Endpoint
+  unduhan tetap memeriksa sesi HR sebelum membaca file.
 
 ### Frontend: server components + proxy same-origin
 
@@ -237,7 +261,8 @@ menampilkan skor/verdict.
 - Mutasi dari browser (buat lowongan, ubah status, kirim lamaran, analisis ulang)
   melewati **proxy same-origin** `/api/backend/*` (`apps/web/src/app/api/backend/[...path]/route.ts`).
   Proxy meneruskan cookie sesi dan header unduhan CV; **URL backend maupun API key
-  tidak pernah bocor ke browser**.
+  tidak pernah bocor ke browser**. Di Vercel, route tersebut memanggil Hono langsung
+  dalam runtime Node serverless; saat lokal/Docker, request diteruskan ke `API_URL`.
 - Kedua antarmuka memuat **state loading / error / empty**.
 
 ---
@@ -249,16 +274,15 @@ menampilkan skor/verdict.
   dan API key tidak pernah menyentuh browser. Trade-off: butuh konfigurasi workspace,
   tapi ini mencerminkan pemisahan production yang nyata.
 
-- **SQLite + Drizzle (bukan Postgres).** SQLite tanpa server membuat repo benar-benar
-  _runnable_ dengan satu perintah dan mudah di-Docker. Drizzle memberi schema type-safe
-  + migrasi SQL. Trade-off: kurang cocok untuk konkurensi tulis tinggi; mudah dipindah ke
-  Postgres dengan mengubah driver Drizzle bila dibutuhkan.
+- **PostgreSQL + Drizzle.** Neon menyediakan PostgreSQL terkelola untuk Vercel, sedangkan
+  Docker Compose menjalankan PostgreSQL lokal. Drizzle memberi schema type-safe dan
+  migrasi SQL; PGlite menjalankan tes integrasi tanpa server eksternal. Trade-off:
+  proses lokal memerlukan PostgreSQL (atau Neon) dan `DATABASE_URL`.
 
 - **Analisis asinkron (fire-and-forget) + polling.** Mengembalikan respons `201` segera
   setelah unggah membuat UX terasa cepat; frontend melakukan auto-refresh saat status
-  `pending`. Trade-off: tanpa job queue persisten (mis. Redis), tugas belum tentu
-  "terlihat" lintas proses — untuk skala ini cukup, namun analisis tidak akan otomatis
-  dilanjutkan ulang jika proses restart di tengah jalan (HR dapat menekan "Analisis ulang").
+  `pending`. Vercel memakai `waitUntil` agar analisis berlanjut setelah respons.
+  Trade-off: belum ada queue persisten untuk pemulihan otomatis setelah crash.
 
 - **Abstraksi provider LLM + mock eksplisit untuk offline.** Satu antarmuka `LlmProvider` dengan
   implementasi `gemini`, `openrouter`, dan `mock` memudahkan pengujian offline
@@ -288,9 +312,9 @@ menampilkan skor/verdict.
 - **Sesi HR server-side.** Satu akun HR berasal dari environment; cookie memuat token
   acak, sementara database hanya menyimpan hash. Trade-off: belum ada multi-user,
   role, MFA, atau rate limiting login.
-- **PDF asli di disk persisten.** Berkas disimpan di luar database dengan UUID, dan
-  endpoint unduhan hanya tersedia untuk HR terautentikasi. Trade-off: deployment
-  memerlukan volume persisten atau object storage; filesystem ephemeral tidak cukup.
+- **PDF asli di penyimpanan privat.** Docker memakai disk persisten; Vercel memakai
+  Blob private dengan akses unduh lewat endpoint yang dilindungi sesi HR. Trade-off:
+  hosting memerlukan konfigurasi token Blob.
 
 - **Next.js 16 App Router + Server Components.** Mengambil data di server menghindari
   waterfall di client dan menjaga bundle kecil; Tailwind v4 untuk styling cepat.
@@ -301,22 +325,21 @@ menampilkan skor/verdict.
 
 - **Autentikasi HR masih minimal.** Saat ini hanya satu akun dari environment;
   belum ada pengelolaan banyak akun, role, MFA, atau pembatasan percobaan login.
-- **Belum ada job queue persisten.** Analisis asinkron berjalan dalam proses yang sama;
+- **Belum ada job queue persisten.** Analisis asinkron memakai Vercel `waitUntil`;
   belum ada retry otomatis lintas-restart atau pembatasan konkurensi berjenjang.
 - **Belum ada manajemen/edit lowongan penuh.** Lowongan hanya bisa dibuat dan dilihat;
   belum ada edit/hapus requirement atau hapus lowongan dari UI.
 - **Belum ada notifikasi real-time (SSE/WebSocket).** Pembaruan status analisis memakai
   polling/auto-refresh berkala, bukan push.
 - **Belum ada paginasi/pencarian** pada daftar kandidat dan lowongan (cukup untuk dataset ini).
-- **Storage CV bergantung pada disk persisten.** Docker sudah memakai named volume.
-  Untuk deployment serverless seperti Vercel, perlu mengganti penyimpanan lokal dengan
-  object storage agar PDF tidak hilang saat instance berubah.
-- **Docker sudah diverifikasi.** `docker compose build` berhasil, dan smoke test dengan
-  provider `mock` mengonfirmasi API health check serta halaman web merespons HTTP 200.
-  Compose menggunakan named volume untuk database dan menginjeksikan API key saat runtime.
-  Smoke test tersebut memvalidasi container/API, bukan panggilan ke provider LLM nyata;
-  analisis AI nyata memerlukan API key Gemini atau OpenRouter di `.env`.
-- **Postgres belum disiapkan sebagai opsi resmi** (walau skema & Drizzle memudahkan migrasi).
+- **Deployment Vercel perlu disambungkan di dashboard.** Hubungkan repo GitHub,
+  atur root ke `apps/web`, gunakan build command `pnpm run vercel-build`, lalu isi
+  environment variables Neon, Blob private, Gemini, dan akun HR. Push ke branch
+  production akan memicu deployment otomatis.
+- **Data SQLite lokal lama tidak otomatis dipindahkan ke Neon.** File database lama
+  tetap dibiarkan di disk; seed hanya menambahkan data demo dan bukan mekanisme impor.
+- **Docker belum diuji ulang setelah beralih ke PostgreSQL** pada perubahan ini;
+  jalankan `docker compose up --build` untuk smoke test lokal.
 
 ---
 

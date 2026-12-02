@@ -3,12 +3,19 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createDb, migrateDb } from './db/index.js';
-import { assertHrAdminConfigured, assertProviderConfigured, env } from './env.js';
+import {
+  assertHrAdminConfigured,
+  assertProviderConfigured,
+  assertResumeStorageConfigured,
+  env,
+  requireDatabaseUrl,
+} from './env.js';
 import { analyzeCandidate, type AnalysisDeps } from './services/analyze.js';
 import { createLlmProvider } from './services/llm/index.js';
+import { createResumeStorage } from './services/resume-storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migrationsFolder = path.resolve(here, '../drizzle');
+const migrationsFolder = path.resolve(here, '../drizzle-pg');
 
 const llmConfig = {
   provider: env.LLM_PROVIDER,
@@ -21,9 +28,11 @@ const llmConfig = {
 
 assertProviderConfigured(env);
 assertHrAdminConfigured(env);
+assertResumeStorageConfigured(env);
 
-const { db, sqlite } = createDb(env.DATABASE_PATH);
-migrateDb(db, migrationsFolder);
+const databaseUrl = requireDatabaseUrl(env);
+const { db, pool } = createDb(databaseUrl);
+await migrateDb(db, migrationsFolder);
 
 const llm = createLlmProvider(llmConfig);
 const analysis: AnalysisDeps = {
@@ -42,20 +51,19 @@ const app = createApp({
   maxUploadBytes: env.MAX_UPLOAD_BYTES,
   hrAdminEmail: env.HR_ADMIN_EMAIL,
   hrAdminPassword: env.HR_ADMIN_PASSWORD,
-  resumeStoragePath: env.RESUME_STORAGE_PATH,
+  resumeStorage: createResumeStorage(env.RESUME_STORAGE_PROVIDER, env.RESUME_STORAGE_PATH),
   logRequests: env.NODE_ENV !== 'test',
 });
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`[api] listening on http://localhost:${info.port}`);
-  console.log(`[api] llm=${llm.name} db=${env.DATABASE_PATH}`);
+  console.log(`[api] llm=${llm.name} db=postgresql storage=${env.RESUME_STORAGE_PROVIDER}`);
 });
 
 function shutdown(signal: string): void {
   console.log(`[api] ${signal} received, shutting down...`);
   server.close(() => {
-    sqlite.close();
-    process.exit(0);
+    void pool.end().then(() => process.exit(0));
   });
 }
 

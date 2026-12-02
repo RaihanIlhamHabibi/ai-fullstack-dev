@@ -17,6 +17,7 @@ export interface AnalysisDeps {
   timeoutMs: number;
   maxRetries: number;
   logger?: Logger;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface AnalysisOutcome {
@@ -115,8 +116,8 @@ export async function analyzeCandidate(
       .filter((row): row is NonNullable<typeof row> => row !== null);
 
     // Persist atomically: result fields + per-requirement verdicts.
-    db.transaction((tx) => {
-      tx.update(candidates)
+    await db.transaction(async (tx) => {
+      await tx.update(candidates)
         .set({
           score: result.score,
           summary: result.summary,
@@ -126,15 +127,12 @@ export async function analyzeCandidate(
           analyzedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(candidates.id, candidateId))
-        .run();
+        .where(eq(candidates.id, candidateId));
 
-      tx.delete(requirementAnalyses)
-        .where(eq(requirementAnalyses.candidateId, candidateId))
-        .run();
+      await tx.delete(requirementAnalyses).where(eq(requirementAnalyses.candidateId, candidateId));
 
       if (rows.length > 0) {
-        tx.insert(requirementAnalyses).values(rows).run();
+        await tx.insert(requirementAnalyses).values(rows);
       }
     });
 
@@ -153,7 +151,12 @@ export async function analyzeCandidate(
  * CV responds immediately. Errors are already persisted on the candidate.
  */
 export function scheduleAnalysis(deps: AnalysisDeps, candidateId: string): void {
-  void analyzeCandidate(deps, candidateId).catch((error) => {
+  const task = analyzeCandidate(deps, candidateId).catch((error) => {
     deps.logger?.error?.(`[analysis] candidate=${candidateId} crashed`, error);
   });
+  if (deps.waitUntil) {
+    deps.waitUntil(task);
+  } else {
+    void task;
+  }
 }

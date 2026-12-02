@@ -14,8 +14,13 @@ loadEnv({ path: path.resolve(here, '../.env'), quiet: true });
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(8787),
-  DATABASE_PATH: z.string().min(1).default('./data/ats.db'),
+  DATABASE_URL: z.string().url().optional(),
+  POSTGRES_URL: z.string().url().optional(),
+  RESUME_STORAGE_PROVIDER: z.enum(['local', 'vercel_blob']).default('local'),
   RESUME_STORAGE_PATH: z.string().min(1).default('./data/resumes'),
+  BLOB_READ_WRITE_TOKEN: z.string().optional(),
+  BLOB_STORE_ID: z.string().optional(),
+  VERCEL_OIDC_TOKEN: z.string().optional(),
   CORS_ORIGIN: z.string().default('*'),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
   HR_ADMIN_EMAIL: z.preprocess(
@@ -79,6 +84,30 @@ export function assertHrAdminConfigured(config: Env): void {
   if (config.NODE_ENV === 'production' && (!config.HR_ADMIN_EMAIL || !config.HR_ADMIN_PASSWORD)) {
     throw new Error(
       'HR_ADMIN_EMAIL and HR_ADMIN_PASSWORD are required in production to protect HR data.',
+    );
+  }
+}
+
+export function getDatabaseUrl(config: Env): string | undefined {
+  return config.DATABASE_URL ?? config.POSTGRES_URL;
+}
+
+export function requireDatabaseUrl(config: Env): string {
+  const url = getDatabaseUrl(config);
+  if (!url) {
+    throw new Error('DATABASE_URL is required. Start PostgreSQL with Docker or configure Neon.');
+  }
+  return url;
+}
+
+export function assertResumeStorageConfigured(config: Env): void {
+  if (
+    config.RESUME_STORAGE_PROVIDER === 'vercel_blob' &&
+    !config.BLOB_READ_WRITE_TOKEN &&
+    !(config.BLOB_STORE_ID && config.VERCEL_OIDC_TOKEN)
+  ) {
+    throw new Error(
+      'Private Vercel Blob requires BLOB_READ_WRITE_TOKEN or the BLOB_STORE_ID and VERCEL_OIDC_TOKEN integration variables.',
     );
   }
 }

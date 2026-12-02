@@ -21,8 +21,10 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.base.json ./
+COPY apps/api ./apps/api
 COPY apps/web ./apps/web
-RUN pnpm --filter @ats/web build
+RUN pnpm --filter @ats/api build \
+  && pnpm --filter @ats/web build
 
 # --- Runtime image ---------------------------------------------------------
 FROM base AS runtime
