@@ -350,14 +350,19 @@ menampilkan skor/verdict.
 - **Belum ada notifikasi real-time (SSE/WebSocket).** Pembaruan status analisis memakai
   polling/auto-refresh berkala, bukan push.
 - **Belum ada paginasi/pencarian** pada daftar kandidat dan lowongan (cukup untuk dataset ini).
-- **Deployment Vercel perlu disambungkan di dashboard.** Hubungkan repo GitHub,
-  atur root ke `apps/web`, gunakan build command `pnpm run vercel-build`, lalu isi
-  environment variables Neon, Blob private, Gemini, dan akun HR. Push ke branch
-  production akan memicu deployment otomatis.
+- **Vercel production sudah aktif dan terhubung ke GitHub.** Branch `main` memicu
+  deployment otomatis di <https://ai-fullstack-dev.vercel.app/>. Project memakai root
+  `apps/web`, PostgreSQL Neon, Gemini, dan private Vercel Blob. Domain lama
+  `ai-fullstack-dev-beta.vercel.app` tidak terhubung ke project ini.
+- **Smoke test deployment berhasil.** Health API melaporkan provider Gemini, daftar
+  lowongan dapat dimuat, upload private Blob berhasil, dan halaman HR menampilkan hasil
+  analisis kandidat demo.
 - **Data SQLite lokal lama tidak otomatis dipindahkan ke Neon.** File database lama
   tetap dibiarkan di disk; seed hanya menambahkan data demo dan bukan mekanisme impor.
-- **Docker belum diuji ulang setelah beralih ke PostgreSQL** pada perubahan ini;
-  jalankan `docker compose up --build` untuk smoke test lokal.
+- **Docker sudah diverifikasi setelah beralih ke PostgreSQL.** `docker compose build`
+  dan smoke test dengan provider `mock` berhasil untuk API health check dan halaman web.
+  Smoke test Docker ini tidak melakukan panggilan ke Gemini; analisis AI nyata
+  memerlukan API key pada environment Docker.
 
 ---
 
@@ -369,16 +374,14 @@ Backend dilindungi oleh test (Vitest):
 pnpm test
 ```
 
-Mencakup:
+Test integrasi memakai PGlite agar berjalan tanpa server PostgreSQL eksternal. Cakupan
+test meliputi:
 
-- **`api.test.ts`** — alur integrasi end-to-end lewat `createApp`: health, CRUD/validasi
-  lowongan, lamaran (sukses + analisis berjalan), penolakan non-PDF (415), validasi
-  email/input, pengurutan skor + filter status, ubah status, dan alur kegagalan
-  LLM → `failed` → reanalyze.
-- **`llm-service.test.ts`** — `analyzeResume`: sukses percobaan pertama, retry pada
-  kegagalan sementara, tidak retry pada kegagalan permanen, menyerah setelah retry habis,
-  retry saat skema tidak cocok, abort pada respons lambat (timeout), pengisian verdict
-  yang hilang, rekonsiliasi by-text, dan parsing JSON "kotor" (dengan code fence/prosa).
-- **`pdf.test.ts`** — `isPdfFile`, `normalizeResumeText`, dan `extractPdfText`
-  (PDF valid, non-PDF → 415, PDF tanpa text layer → 422).
-- **`analysis-schema.test.ts`** — normalisasi & validasi skema output LLM.
+- **API dan autentikasi** (`api.test.ts`, `candidate-auth.test.ts`) — health, lowongan,
+  lamaran, validasi input/PDF, sesi kandidat dan HR, status kandidat, serta reanalyze.
+- **Analisis LLM** (`llm-service.test.ts`, `mock.test.ts`) — keberhasilan, retry,
+  timeout, kegagalan provider, normalisasi output, dan provider mock deterministik.
+- **PDF dan skema analisis** (`pdf.test.ts`, `analysis-schema.test.ts`) — validasi PDF,
+  ekstraksi teks, penolakan PDF tanpa text layer, serta normalisasi hasil model.
+- **Penyimpanan dan Vercel** (`resume-storage.test.ts`, `vercel-handler.test.ts`) —
+  penyimpanan CV privat/lokal dan dispatch request API untuk route handler Vercel.
