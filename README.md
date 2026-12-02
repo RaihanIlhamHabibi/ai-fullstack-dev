@@ -74,12 +74,23 @@ Untuk ikut menganalisis 8 CV dummy dari dataset saat seeding:
 SEED_CANDIDATES=true pnpm seed
 ```
 
-Perintah `pnpm seed` membuat akun demo dari 8 CV dataset. Login menggunakan email
-`nama.depan.nama.belakang@example.com`; password awal adalah nama depan dalam huruf
-kecil (contoh: `sinta.maharani@example.com` / `sinta`). Kredensial ini sengaja hanya
-untuk dataset fiktif dan **tidak aman untuk data nyata**. Gunakan
-`SEED_CANDIDATES=true pnpm seed` jika ingin sekaligus mengimpor dan menganalisis PDF
-dataset sebagai lamaran kandidat.
+Perintah `pnpm seed` membuat akun demo dari 8 CV dataset. Password setiap akun adalah
+nama depan dalam huruf kecil. Kredensial ini hanya untuk dataset fiktif dan **tidak
+aman untuk data nyata**.
+
+| Kandidat | Email | Password |
+| --- | --- | --- |
+| Raka Pratama | `raka.pratama@example.com` | `raka` |
+| Sinta Maharani | `sinta.maharani@example.com` | `sinta` |
+| Ayu Lestari | `ayu.lestari@example.com` | `ayu` |
+| Bima Santoso | `bima.santoso@example.com` | `bima` |
+| Fajar Nugroho | `fajar.nugroho@example.com` | `fajar` |
+| Putri Anggraini | `putri.anggraini@example.com` | `putri` |
+| Rina Wulandari | `rina.wulandari@example.com` | `rina` |
+| Andre Wijaya | `andre.wijaya@example.com` | `andre` |
+
+Gunakan `SEED_CANDIDATES=true pnpm seed` jika ingin sekaligus mengimpor dan
+menganalisis PDF dataset sebagai lamaran kandidat.
 
 ### 1b. Menjalankan dengan Docker
 
@@ -114,13 +125,19 @@ docker compose down -v       # stop + hapus volume (reset data)
 
 ### 1c. Deploy ke Vercel melalui GitHub
 
-1. Import repository GitHub ke Vercel dan pilih **Root Directory** `apps/web`.
-2. `apps/web/vercel.json` mengatur install dan build command. Build Vercel menjalankan
-   migrasi PostgreSQL, seed idempoten untuk lowongan/akun demo, lalu build Next.js.
+1. Import repository GitHub ke Vercel. Atur **Root Directory** ke `apps/web` dan
+   **Framework Preset** ke `Next.js`. Build command harus `pnpm run vercel-build`,
+   install command `pnpm install --frozen-lockfile`, dan output directory gunakan
+   default Next.js (jangan set ke `public`). `apps/web/vercel.json` menyediakan
+   pengaturan ini.
+2. Build Vercel menjalankan build API, migrasi PostgreSQL, seed idempoten untuk
+   lowongan/akun demo, lalu build Next.js.
 3. Hubungkan Neon dan Vercel Blob, lalu set environment variables:
    - `DATABASE_URL` (atau `POSTGRES_URL`) — connection string Neon, gunakan pooled URL.
    - `RESUME_STORAGE_PROVIDER=vercel_blob`.
-   - `BLOB_READ_WRITE_TOKEN` — token store Blob private yang terhubung.
+   - Hubungkan **private Vercel Blob store** ke project. Store harus bertipe `Private`
+     karena CV berisi data pribadi; gunakan token dari store private tersebut.
+     Menggunakan token store public akan membuat upload CV gagal.
    - `LLM_PROVIDER=gemini` dan `GEMINI_API_KEY`.
    - `HR_ADMIN_EMAIL` dan `HR_ADMIN_PASSWORD` — kredensial HR rahasia.
    - `LLM_TIMEOUT_MS=12000` dan `LLM_MAX_RETRIES=1` agar analisis background
@@ -128,8 +145,9 @@ docker compose down -v       # stop + hapus volume (reset data)
 4. Set variabel untuk Production dan Preview. Sebaiknya gunakan database Neon terpisah
    untuk Preview agar deployment preview tidak mengubah data production.
 5. Setelah import, push ke branch production yang dipilih (umumnya `main`) akan memicu
-   deployment otomatis. `API_URL` tidak diperlukan di Vercel karena Hono dijalankan
-   dalam route handler Next.js.
+   deployment otomatis. URL production saat ini adalah
+   <https://ai-fullstack-dev.vercel.app/>. `API_URL` tidak diperlukan di Vercel karena
+   Hono dijalankan dalam route handler Next.js.
 
 Jangan commit `.env` atau menaruh API key di variabel `NEXT_PUBLIC_*`.
 
