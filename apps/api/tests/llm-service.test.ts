@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LlmError } from '../src/lib/errors.js';
 import { assertProviderConfigured, env } from '../src/env.js';
+import { createGeminiProvider } from '../src/services/llm/gemini.js';
 import { parseJsonLoose } from '../src/services/llm/http.js';
 import { analyzeResume } from '../src/services/llm/index.js';
 import type { AnalyzeInput, LlmProvider } from '../src/services/llm/types.js';
@@ -56,6 +57,48 @@ describe('LLM provider configuration', () => {
         OPENROUTER_API_KEY: '',
       }),
     ).not.toThrow();
+  });
+});
+
+describe('Gemini provider', () => {
+  it('sends the CV and job requirements to Gemini with structured output', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(validResult) }] } }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+
+    try {
+      const provider = createGeminiProvider({ apiKey: 'test-key', model: 'test-model' });
+      const result = await provider.generate(input, new AbortController().signal);
+      const [url, options] = fetchSpy.mock.calls[0]!;
+      const request = JSON.parse(String(options?.body));
+
+      expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent');
+      expect(options?.headers).toMatchObject({ 'x-goog-api-key': 'test-key' });
+      expect(request.generationConfig.responseMimeType).toBe('application/json');
+      expect(JSON.stringify(request.contents)).toContain(input.resumeText);
+      expect(JSON.stringify(request.contents)).toContain(input.job.requirements[0]!.text);
+      expect(result).toEqual(validResult);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('reports safety blocks without retrying', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }), { status: 200 }),
+    );
+
+    try {
+      const provider = createGeminiProvider({ apiKey: 'test-key', model: 'test-model' });
+      await expect(provider.generate(input, new AbortController().signal)).rejects.toMatchObject({
+        code: 'blocked',
+        retryable: false,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 
