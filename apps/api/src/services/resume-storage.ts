@@ -83,11 +83,14 @@ export function createResumeStorage(
   };
 }
 
-export function resumeContentDisposition(fileName: string): string {
+export function resumeContentDisposition(
+  fileName: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
+): string {
   const safeName = fileName.replace(/[\\/\r\n"]/g, '_').slice(0, 180) || 'cv.pdf';
   const asciiName = safeName.replace(/[^\x20-\x7e]/g, '_');
   const encodedName = encodeURIComponent(safeName).replace(/[!'()*]/g, (character) =>
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+  return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }

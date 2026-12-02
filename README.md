@@ -270,7 +270,8 @@ menampilkan skor/verdict.
 - Login membuat cookie sesi `HttpOnly`, `SameSite=Lax`, dan `Secure` di production.
   Database hanya menyimpan hash token; sesi kedaluwarsa setelah 8 jam.
 - Halaman `/hr`, daftar kandidat, detail kandidat, perubahan status, analisis ulang,
-  dan unduhan PDF dilindungi di frontend **dan** API. Endpoint daftar/detail lowongan
+  pratinjau/unduhan PDF dilindungi di frontend **dan** API. HR dapat melihat PDF asli
+  langsung di detail kandidat atau mengunduhnya. Endpoint daftar/detail lowongan
   dapat diakses publik oleh portal kandidat, tetapi halaman web `/jobs/[id]` meminta
   sesi kandidat sebelum menampilkan detail dan formulir lamaran. Endpoint
   `POST /api/jobs/:id/apply` juga mewajibkan sesi kandidat aktif dan mengambil identitas

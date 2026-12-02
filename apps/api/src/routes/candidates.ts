@@ -109,7 +109,10 @@ export function createCandidatesRouter(deps: CandidatesRouterDeps): Hono {
       c.header('Content-Type', 'application/pdf');
       c.header(
         'Content-Disposition',
-        resumeContentDisposition(candidate.resumeFileName || 'cv.pdf'),
+        resumeContentDisposition(
+          candidate.resumeFileName || 'cv.pdf',
+          c.req.query('disposition') === 'inline' ? 'inline' : 'attachment',
+        ),
       );
       c.header('X-Content-Type-Options', 'nosniff');
       return c.body(new Uint8Array(data));

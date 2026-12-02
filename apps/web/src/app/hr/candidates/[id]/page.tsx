@@ -89,6 +89,25 @@ export default async function CandidateDetailPage({
           </span>
         </div>
 
+        {candidate.hasResumeFile && (
+          <details className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Pratinjau CV asli
+            </summary>
+            <div className="border-t border-slate-100 p-3">
+              <iframe
+                src={`/api/backend/candidates/${encodeURIComponent(candidate.id)}/resume?disposition=inline`}
+                title={`Pratinjau CV ${candidate.name}`}
+                className="h-[75vh] min-h-[420px] w-full rounded-lg border border-slate-200"
+                loading="lazy"
+              />
+              <p className="px-2 pt-2 text-xs text-slate-500">
+                Jika pratinjau tidak didukung browser, gunakan tombol “Unduh CV asli”.
+              </p>
+            </div>
+          </details>
+        )}
+
         {candidate.analysisStatus === 'failed' && (
           <div className="mb-6 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />

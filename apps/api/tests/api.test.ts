@@ -117,8 +117,12 @@ describe('HR authentication', () => {
 
     const detail = await app.request(`/api/candidates/${candidateId}`);
     const resume = await app.request(`/api/candidates/${candidateId}/resume`);
+    const resumePreview = await app.request(
+      `/api/candidates/${candidateId}/resume?disposition=inline`,
+    );
     expect(detail.status).toBe(401);
     expect(resume.status).toBe(401);
+    expect(resumePreview.status).toBe(401);
   });
 });
 
@@ -291,6 +295,26 @@ describe('applying with a CV', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/pdf');
     expect(response.headers.get('content-disposition')).toContain('fe-01-raka-pratama.pdf');
+    expect(
+      Buffer.compare(
+        Buffer.from(await response.arrayBuffer()),
+        readCv('fe-01-raka-pratama.pdf'),
+      ),
+    ).toBe(0);
+  });
+
+  it('serves the original PDF inline for HR preview', async () => {
+    const { app } = await makeTestApp();
+    const jobId = await createJob(app);
+    const candidateId = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+
+    const response = await hrRequest(
+      app,
+      `/api/candidates/${candidateId}/resume?disposition=inline`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('content-disposition')).toMatch(/^inline;/);
     expect(
       Buffer.compare(
         Buffer.from(await response.arrayBuffer()),
