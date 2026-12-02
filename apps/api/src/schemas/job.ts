@@ -6,12 +6,6 @@ export const requirementTypeSchema = z.preprocess(
 );
 export const candidateStatusSchema = z.enum(['new', 'shortlisted', 'rejected']);
 
-const emailSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Format email tidak valid');
-
 export const createJobSchema = z.object({
   title: z.string().trim().min(3, 'Judul minimal 3 karakter').max(200),
   description: z.string().trim().min(10, 'Deskripsi minimal 10 karakter').max(5000),
@@ -29,11 +23,6 @@ export const createJobSchema = z.object({
     .max(50, 'Maksimal 50 requirement'),
 });
 
-export const applyFormSchema = z.object({
-  name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(120),
-  email: emailSchema,
-});
-
 export const updateStatusSchema = z.object({
   status: candidateStatusSchema,
 });
@@ -45,4 +34,3 @@ export const listCandidatesQuerySchema = z.object({
 export const idParamSchema = z.object({ id: z.string().min(1).max(64) });
 
 export type CreateJobInput = z.infer<typeof createJobSchema>;
-export type ApplyFormInput = z.infer<typeof applyFormSchema>;

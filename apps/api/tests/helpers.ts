@@ -9,7 +9,7 @@ import { afterEach } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Db } from '../src/db/index.js';
 import * as schema from '../src/db/schema.js';
-import { hrSessions } from '../src/db/schema.js';
+import { candidateAccounts, candidateSessions, hrSessions } from '../src/db/schema.js';
 import type { AnalysisDeps } from '../src/services/analyze.js';
 import { hashSessionToken } from '../src/services/auth/session.js';
 import type { LlmProvider } from '../src/services/llm/index.js';
@@ -26,6 +26,9 @@ const testDatabases: PGlite[] = [];
 export const TEST_HR_EMAIL = 'hr@example.com';
 export const TEST_HR_PASSWORD = 'test-hr-password';
 export const TEST_HR_COOKIE = 'ats_hr_session=test-hr-session-token';
+export const TEST_CANDIDATE_EMAIL = 'raka@example.com';
+export const TEST_CANDIDATE_NAME = 'Raka Pratama';
+export const TEST_CANDIDATE_COOKIE = 'ats_candidate_session=test-candidate-session-token';
 const testStorageDirectories = new Set<string>();
 
 afterEach(async () => {
@@ -55,6 +58,18 @@ export async function makeTestApp(options: TestAppOptions = {}) {
     .values({
       tokenHash: hashSessionToken('test-hr-session-token'),
       accountEmail: TEST_HR_EMAIL,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+  await db.insert(candidateAccounts)
+    .values({
+      email: TEST_CANDIDATE_EMAIL,
+      name: TEST_CANDIDATE_NAME,
+      passwordHash: 'not-used-by-session-auth-tests',
+    });
+  await db.insert(candidateSessions)
+    .values({
+      tokenHash: hashSessionToken('test-candidate-session-token'),
+      accountEmail: TEST_CANDIDATE_EMAIL,
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
 
@@ -89,6 +104,34 @@ export function hrRequest(
   const headers = new Headers(init.headers);
   headers.set('cookie', TEST_HR_COOKIE);
   return app.request(input, { ...init, headers });
+}
+
+export function candidateRequest(
+  app: { request: (input: string, init?: RequestInit) => Promise<Response> },
+  input: string,
+  init: RequestInit = {},
+  cookie = TEST_CANDIDATE_COOKIE,
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('cookie', cookie);
+  return app.request(input, { ...init, headers });
+}
+
+export async function createTestCandidateSession(
+  db: Db,
+  email: string,
+  name: string,
+  token: string,
+): Promise<string> {
+  await db.insert(candidateAccounts)
+    .values({ email, name, passwordHash: 'not-used-by-session-auth-tests' });
+  await db.insert(candidateSessions)
+    .values({
+      tokenHash: hashSessionToken(token),
+      accountEmail: email,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+  return `ats_candidate_session=${token}`;
 }
 
 /** Poll the candidate detail endpoint until the background analysis settles. */

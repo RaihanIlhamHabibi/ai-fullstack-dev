@@ -17,8 +17,6 @@ export function ApplyForm({
   candidate: { name: string; email: string };
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(candidate.name);
-  const [email, setEmail] = useState(candidate.email);
   const [fileName, setFileName] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,8 +55,6 @@ export function ApplyForm({
     }
 
     const data = new FormData();
-    data.set('name', name.trim());
-    data.set('email', email.trim());
     data.set('resume', file);
 
     setPending(true);
@@ -99,11 +95,7 @@ export function ApplyForm({
           <input
             id="applicant-name"
             className={inputClass}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            minLength={2}
-            maxLength={120}
+            value={candidate.name}
             disabled
           />
         </div>
@@ -116,9 +108,7 @@ export function ApplyForm({
             id="applicant-email"
             type="email"
             className={inputClass}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
+            value={candidate.email}
             disabled
           />
         </div>

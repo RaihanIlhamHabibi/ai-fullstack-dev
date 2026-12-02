@@ -5,8 +5,9 @@ import type { Db } from '../db/index.js';
 import { candidates, jobs, requirementAnalyses, requirements } from '../db/schema.js';
 import { AppError, NotFoundError, UnsupportedFileError, ValidationError } from '../lib/errors.js';
 import { zodErrorHook } from '../lib/validation.js';
-import { applyFormSchema, createJobSchema, idParamSchema, listCandidatesQuerySchema } from '../schemas/job.js';
+import { createJobSchema, idParamSchema, listCandidatesQuerySchema } from '../schemas/job.js';
 import { scheduleAnalysis, type AnalysisDeps } from '../services/analyze.js';
+import { getAuthenticatedCandidateAccount } from '../services/auth/candidate.js';
 import { getAuthenticatedHrEmail, requireHrAuth } from '../services/auth/hr.js';
 import { shouldRecommendRejection } from '../services/recommendation.js';
 import { extractPdfText, isPdfFile } from '../services/pdf.js';
@@ -209,11 +210,19 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
     },
   );
 
-  // POST /api/jobs/:id/apply — candidate submits name + email + PDF CV.
+  // POST /api/jobs/:id/apply — authenticated candidate uploads a PDF CV.
   app.post(
     '/:id/apply',
     zValidator('param', idParamSchema, zodErrorHook('ID lowongan tidak valid')),
     async (c) => {
+      const account = await getAuthenticatedCandidateAccount(db, c.req.header('cookie'));
+      if (!account) {
+        throw new AppError('Silakan login untuk mengirim lamaran.', {
+          status: 401,
+          code: 'unauthorized',
+        });
+      }
+
       const { id } = c.req.valid('param');
 
       const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
@@ -224,11 +233,6 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
         body = await c.req.parseBody();
       } catch {
         throw new ValidationError('Format pengiriman form tidak valid');
-      }
-
-      const parsed = applyFormSchema.safeParse({ name: body['name'], email: body['email'] });
-      if (!parsed.success) {
-        throw new ValidationError('Data pelamar tidak valid', parsed.error.issues);
       }
 
       const file = body['resume'];
@@ -258,8 +262,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
         await db.insert(candidates).values({
           id: candidateId,
           jobId: id,
-          name: parsed.data.name,
-          email: parsed.data.email,
+          name: account.name,
+          email: account.email,
           resumeFileName: file.name || 'cv.pdf',
           resumeStorageKey,
           resumeText,
@@ -279,8 +283,8 @@ export function createJobsRouter(deps: JobsRouterDeps): Hono {
           data: {
             id: candidateId,
             jobId: id,
-            name: parsed.data.name,
-            email: parsed.data.email,
+            name: account.name,
+            email: account.email,
             status: 'new',
             analysisStatus: 'pending',
           },

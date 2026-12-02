@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { candidates } from '../src/db/schema.js';
 import { LlmError } from '../src/lib/errors.js';
 import type { LlmProvider } from '../src/services/llm/types.js';
 import {
+  candidateRequest,
+  createTestCandidateSession,
   hrRequest,
   makeTestApp,
   readCv,
+  TEST_CANDIDATE_EMAIL,
+  TEST_CANDIDATE_NAME,
   TEST_HR_EMAIL,
   TEST_HR_PASSWORD,
   waitForAnalysis,
@@ -43,15 +49,17 @@ async function apply(
   app: App,
   jobId: string,
   cvFile: string,
-  name = 'Raka Pratama',
-  email = 'raka@example.com',
+  cookie?: string,
 ): Promise<string> {
   const fd = new FormData();
-  fd.set('name', name);
-  fd.set('email', email);
   fd.set('resume', new File([readCv(cvFile)], cvFile, { type: 'application/pdf' }));
 
-  const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+  const res = await candidateRequest(
+    app,
+    `/api/jobs/${jobId}/apply`,
+    { method: 'POST', body: fd },
+    cookie,
+  );
   expect(res.status).toBe(201);
   const body = (await res.json()) as { data: { id: string } };
   return body.data.id;
@@ -238,6 +246,42 @@ describe('jobs', () => {
 });
 
 describe('applying with a CV', () => {
+  it('requires a candidate session and ignores submitted identity fields', async () => {
+    const { app, db } = await makeTestApp();
+    const jobId = await createJob(app);
+
+    const unauthenticated = await app.request(`/api/jobs/${jobId}/apply`, {
+      method: 'POST',
+    });
+    expect(unauthenticated.status).toBe(401);
+
+    const fd = new FormData();
+    fd.set('name', 'Nama Palsu');
+    fd.set('email', 'someone-else@example.com');
+    fd.set('resume', new File([readCv('fe-01-raka-pratama.pdf')], 'cv.pdf', { type: 'application/pdf' }));
+    const authenticated = await candidateRequest(app, `/api/jobs/${jobId}/apply`, {
+      method: 'POST',
+      body: fd,
+    });
+    expect(authenticated.status).toBe(201);
+    const body = (await authenticated.json()) as {
+      data: { id: string; name: string; email: string };
+    };
+    expect(body.data).toMatchObject({
+      name: TEST_CANDIDATE_NAME,
+      email: TEST_CANDIDATE_EMAIL,
+    });
+
+    const [storedCandidate] = await db
+      .select()
+      .from(candidates)
+      .where(eq(candidates.id, body.data.id));
+    expect(storedCandidate).toMatchObject({
+      name: TEST_CANDIDATE_NAME,
+      email: TEST_CANDIDATE_EMAIL,
+    });
+  });
+
   it('stores the uploaded original PDF for authenticated HR download', async () => {
     const { app } = await makeTestApp();
     const jobId = await createJob(app);
@@ -281,7 +325,7 @@ describe('applying with a CV', () => {
     fd.set('email', 'bukan.pdf@example.com');
     fd.set('resume', new File([new TextEncoder().encode('halo')], 'cv.txt', { type: 'text/plain' }));
 
-    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    const res = await candidateRequest(app, `/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
     expect(res.status).toBe(415);
   });
 
@@ -292,20 +336,25 @@ describe('applying with a CV', () => {
     fd.set('name', 'Tanpa File');
     fd.set('email', 'tanpa.file@example.com');
 
-    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    const res = await candidateRequest(app, `/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
     expect(res.status).toBe(400);
   });
 
-  it('rejects an invalid email', async () => {
+  it('does not use form identity fields as candidate identity', async () => {
     const { app } = await makeTestApp();
     const jobId = await createJob(app);
     const fd = new FormData();
-    fd.set('name', 'Email Salah');
+    fd.set('name', 'Nama Palsu');
     fd.set('email', 'bukan-email');
     fd.set('resume', new File([readCv('fe-01-raka-pratama.pdf')], 'cv.pdf', { type: 'application/pdf' }));
 
-    const res = await app.request(`/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
-    expect(res.status).toBe(400);
+    const res = await candidateRequest(app, `/api/jobs/${jobId}/apply`, { method: 'POST', body: fd });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { data: { name: string; email: string } };
+    expect(body.data).toMatchObject({
+      name: TEST_CANDIDATE_NAME,
+      email: TEST_CANDIDATE_EMAIL,
+    });
   });
 
   it('returns 404 when applying to an unknown job', async () => {
@@ -315,7 +364,7 @@ describe('applying with a CV', () => {
     fd.set('email', 'raka@example.com');
     fd.set('resume', new File([readCv('fe-01-raka-pratama.pdf')], 'cv.pdf', { type: 'application/pdf' }));
 
-    const res = await app.request('/api/jobs/tidak-ada/apply', { method: 'POST', body: fd });
+    const res = await candidateRequest(app, '/api/jobs/tidak-ada/apply', { method: 'POST', body: fd });
     expect(res.status).toBe(404);
   });
 });
@@ -367,10 +416,16 @@ describe('HR review of candidates', () => {
   });
 
   it('sorts candidates by score (best first) and filters by status', async () => {
-    const { app } = await makeTestApp();
+    const { app, db } = await makeTestApp();
     const jobId = await createJob(app);
-    const first = await apply(app, jobId, 'fe-01-raka-pratama.pdf', 'Raka', 'raka@example.com');
-    const second = await apply(app, jobId, 'fe-02-sinta-maharani.pdf', 'Sinta', 'sinta@example.com');
+    const secondCandidateCookie = await createTestCandidateSession(
+      db,
+      'sinta@example.com',
+      'Sinta Maharani',
+      'test-sinta-session-token',
+    );
+    const first = await apply(app, jobId, 'fe-01-raka-pratama.pdf');
+    const second = await apply(app, jobId, 'fe-02-sinta-maharani.pdf', secondCandidateCookie);
     await waitForAnalysis(app, first);
     await waitForAnalysis(app, second);
 

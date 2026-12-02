@@ -32,7 +32,8 @@ ats/
 - **Node.js ≥ 20** (diuji pada Node 24)
 - **pnpm 10** — `corepack enable` atau `npm i -g pnpm@10`
 - (Opsional) **Docker + Docker Compose** untuk menjalankan lewat container
-- **API key LLM gratis** — Google AI Studio (Gemini) **atau** OpenRouter (wajib untuk analisis AI nyata)
+- **API key LLM** — Google AI Studio (Gemini) atau OpenRouter tersedia dengan free tier
+  (kuota dan ketersediaan dapat berubah; wajib untuk analisis AI nyata)
 
 ### 1a. Menjalankan aplikasi lokal (database via Docker atau Neon)
 
@@ -46,7 +47,7 @@ docker compose up -d db
 # 3. Siapkan environment
 cp .env.example .env
 #    Buka .env lalu pilih provider LLM:
-#    LLM_PROVIDER=gemini       + GEMINI_API_KEY=...        (rekomendasi, gratis)
+#    LLM_PROVIDER=gemini       + GEMINI_API_KEY=...        (tersedia free tier)
 #    LLM_PROVIDER=openrouter   + OPENROUTER_API_KEY=...    (model :free)
 #    LLM_PROVIDER=mock         (tanpa API key; hanya demo/test offline, bukan AI nyata)
 #    Isi DATABASE_URL, HR_ADMIN_EMAIL, dan HR_ADMIN_PASSWORD.
@@ -135,15 +136,20 @@ docker compose down -v       # stop + hapus volume (reset data)
 3. Hubungkan Neon dan Vercel Blob, lalu set environment variables:
    - `DATABASE_URL` (atau `POSTGRES_URL`) — connection string Neon, gunakan pooled URL.
    - `RESUME_STORAGE_PROVIDER=vercel_blob`.
-   - Hubungkan **private Vercel Blob store** ke project. Store harus bertipe `Private`
-     karena CV berisi data pribadi; gunakan token dari store private tersebut.
-     Menggunakan token store public akan membuat upload CV gagal.
+   - Hubungkan **private Vercel Blob store** ke environment Production (dan Development
+     bila diperlukan). Store harus bertipe `Private` karena CV berisi data pribadi;
+     gunakan kredensial store private tersebut. Menggunakan token store public akan
+     membuat upload CV gagal.
    - `LLM_PROVIDER=gemini` dan `GEMINI_API_KEY`.
    - `HR_ADMIN_EMAIL` dan `HR_ADMIN_PASSWORD` — kredensial HR rahasia.
    - `LLM_TIMEOUT_MS=12000` dan `LLM_MAX_RETRIES=1` agar analisis background
      tetap di bawah batas durasi function 60 detik.
-4. Set variabel untuk Production dan Preview. Sebaiknya gunakan database Neon terpisah
-   untuk Preview agar deployment preview tidak mengubah data production.
+4. Atur variabel untuk Production dan Preview. Gunakan database Neon **dan private
+   Vercel Blob store yang terpisah** untuk Preview agar data uji tidak bercampur dengan
+   Production. Hubungkan store Preview hanya ke environment Preview; jangan gunakan
+   token store Production di Preview. Koneksi OIDC Vercel menyediakan `BLOB_STORE_ID`
+   otomatis; jangan menyalin kredensial rahasia ke source code. Free tier provider LLM
+   memiliki kuota yang dapat berubah, jadi pantau pemakaiannya.
 5. Setelah import, push ke branch production yang dipilih (umumnya `main`) akan memicu
    deployment otomatis. URL production saat ini adalah
    <https://ai-fullstack-dev.vercel.app/>. `API_URL` tidak diperlukan di Vercel karena
@@ -208,8 +214,9 @@ db/schema.ts        # skema PostgreSQL: jobs, requirements, candidates, sessions
 
 ### Alur data analisis CV (end-to-end)
 
-1. **Kandidat melamar** → `POST /api/jobs/:id/apply` (multipart: `name`, `email`, `resume`).
-2. Backend memvalidasi input (Zod) lalu memeriksa berkas:
+1. **Kandidat yang sudah login melamar** → `POST /api/jobs/:id/apply` (multipart:
+   `resume`). Nama dan email diambil dari sesi kandidat, bukan dari data form.
+2. Backend memvalidasi ID lowongan dan sesi kandidat, lalu memeriksa berkas:
    - Bukan PDF (`magic byte` ≠ `%PDF-`) → **415** dengan pesan "Hanya file PDF yang diterima…".
    - PDF rusak / hasil scan tanpa text layer → **422** dengan pesan jelas.
    - Terlalu besar (> `MAX_UPLOAD_BYTES`, default 5 MB) → **413**.
@@ -265,8 +272,10 @@ menampilkan skor/verdict.
 - Halaman `/hr`, daftar kandidat, detail kandidat, perubahan status, analisis ulang,
   dan unduhan PDF dilindungi di frontend **dan** API. Endpoint daftar/detail lowongan
   dapat diakses publik oleh portal kandidat, tetapi halaman web `/jobs/[id]` meminta
-  sesi kandidat sebelum menampilkan detail dan formulir lamaran. Halaman status lamaran
-  hanya menampilkan data milik akun yang sedang login.
+  sesi kandidat sebelum menampilkan detail dan formulir lamaran. Endpoint
+  `POST /api/jobs/:id/apply` juga mewajibkan sesi kandidat aktif dan mengambil identitas
+  pelamar dari akun sesi. Halaman status lamaran hanya menampilkan data milik akun yang
+  sedang login.
 - PDF lama yang tidak pernah disimpan tidak dapat dipulihkan dari teks ekstraksi.
   Jika kandidat dataset sudah ada tanpa berkas, `SEED_CANDIDATES=true pnpm seed`
   dapat mengisi berkas dari PDF dataset yang cocok.
@@ -345,10 +354,6 @@ menampilkan skor/verdict.
 
 - **Autentikasi HR masih minimal.** Saat ini hanya satu akun dari environment;
   belum ada pengelolaan banyak akun, role, MFA, atau pembatasan percobaan login.
-- **Proteksi submit lamaran hanya di halaman web.** Halaman detail dan formulir lamaran
-  meminta sesi kandidat, tetapi endpoint API `POST /api/jobs/:id/apply` belum memeriksa
-  sesi tersebut. Tambahkan pemeriksaan sesi di backend jika submit langsung ke API juga
-  harus dibatasi untuk akun kandidat.
 - **Belum ada job queue persisten.** Analisis asinkron memakai Vercel `waitUntil`;
   belum ada retry otomatis lintas-restart atau pembatasan konkurensi berjenjang.
 - **Belum ada manajemen/edit lowongan penuh.** Lowongan hanya bisa dibuat dan dilihat;
