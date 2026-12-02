@@ -1,0 +1,382 @@
+{
+  "description": "Snapshot hasil analisis CV kandidat fiktif dari seed aplikasi; bukan data produksi.",
+  "model": "gemini/gemini-3.5-flash-lite",
+  "results": [
+    {
+      "name": "Raka Pratama",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 100,
+      "summary": "Kandidat memenuhi seluruh persyaratan yang ditentukan dengan sangat baik. Raka memiliki pengalaman sekitar 4 tahun menggunakan React, Next.js, dan TypeScript, serta memiliki pengalaman langsung dalam pengembangan dashboard internal, integrasi REST API, penggunaan Tailwind CSS, automated testing, dan web accessibility.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:10.241Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Frontend engineer with ~4 years of experience building data-heavy web applications with React, Next.js, and TypeScript."
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Frontend engineer with ~4 years of experience building data-heavy web applications with React, Next.js, and TypeScript."
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Integrated the frontend with 20+ REST API endpoints (JWT auth with refresh tokens, pagination, file upload) and wrote a typed API client layer."
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Migrated legacy CSS modules to Tailwind CSS and set up a shared design-token config."
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Introduced Vitest for unit tests and Playwright for end-to-end tests; raised test coverage of critical flows from 0% to 70%."
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Led an accessibility pass: keyboard navigation, focus management, and ARIA labels on custom components."
+        }
+      ]
+    },
+    {
+      "name": "Sinta Maharani",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 45,
+      "summary": "Kandidat memiliki pengalaman magang sebagai Frontend Developer menggunakan React dan Tailwind CSS serta pemahaman dasar REST API, namun belum memenuhi syarat minimum 1 tahun pengalaman profesional dan penguasaan mendalam pada TypeScript.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:14.616Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "partial",
+          "evidence": "Frontend Developer Intern, Studio Kodekita Februari 2026 – Oktober 2026 (9 bulan)"
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "partial",
+          "evidence": "TypeScript (dasar, sedang belajar melalui kursus online)"
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Mengambil dan menampilkan data dari REST API menggunakan axios, termasuk penanganan loading dan error."
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Membuat tampilan responsif dengan Tailwind CSS berdasarkan desain Figma."
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "name": "Ayu Lestari",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 97,
+      "summary": "Ayu Lestari adalah kandidat yang sangat sesuai dengan kualifikasi yang dicari, memiliki pengalaman hampir 4 tahun menggunakan React/Next.js dan TypeScript, serta menguasai integrasi REST API, Tailwind CSS, dan pengujian dengan Jest. Seluruh persyaratan utama dan opsional terpenuhi, kecuali pemahaman tentang aksesibilitas web (a11y) yang tidak disebutkan dalam CV.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:16.402Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Frontend Developer dengan pengalaman hampir 4 tahun membangun aplikasi web internal perusahaan menggunakan Next.js dan TypeScript."
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Mengembangkan dan memelihara aplikasi internal berbasis Next.js dan TypeScript."
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Mengintegrasikan frontend dengan REST API (autentikasi, pagination, upload file)."
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Membuat komponen UI reusable dengan Tailwind CSS."
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Menulis unit test dengan Jest untuk fungsi utilitas dan komponen form."
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "name": "Bima Santoso",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 93,
+      "summary": "Kandidat memiliki kecocokan yang sangat tinggi untuk posisi Frontend Developer karena memenuhi seluruh persyaratan wajib dan pilihan terkait Next.js, TypeScript, REST API, Tailwind CSS, serta Jest. Satu-satunya kekurangan adalah tidak adanya catatan mengenai aksesibilitas web (a11y) pada CV.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:17.850Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Frontend Developer dengan pengalaman hampir 4 tahun membangun aplikasi web internal perusahaan menggunakan Next.js dan TypeScript."
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Mengembangkan dan memelihara aplikasi internal berbasis Next.js dan TypeScript."
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Mengintegrasikan frontend dengan REST API (autentikasi, pagination, upload file)."
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Membuat komponen UI reusable dengan Tailwind CSS."
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Menulis unit test dengan Jest untuk fungsi utilitas dan komponen form."
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "name": "Fajar Nugroho",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 0,
+      "summary": "Kandidat belum memenuhi syarat utama karena latar belakang pengalamannya adalah sebagai Graphic Designer dan Web Designer menggunakan WordPress, tanpa pengalaman profesional menggunakan React, Next.js, maupun TypeScript.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:19.058Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "name": "Putri Anggraini",
+      "job_id": "fe-dev",
+      "job": "Frontend Developer (React/Next.js)",
+      "score": 46,
+      "summary": "Kandidat memiliki pengalaman profesional selama 2,5 tahun sebagai Fullstack Developer, namun fokus utamanya menggunakan Vue.js alih-alih React atau Next.js yang menjadi syarat utama. Kandidat menguasai TypeScript dan integrasi REST API, serta memiliki pengetahuan dasar Tailwind dan Vitest, tetapi kurang memenuhi syarat pengalaman mendalam di ekosistem React.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:20.658Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 1 tahun pengalaman profesional menggunakan React atau Next.js",
+          "type": "must",
+          "verdict": "not_met",
+          "evidence": "portofolio pribadi pakai react + next.js (2025), deploy di vercel"
+        },
+        {
+          "requirement": "Menguasai TypeScript",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "develop dashboard internal pakai Vue 3 + TypeScript + Pinia"
+        },
+        {
+          "requirement": "Berpengalaman mengintegrasikan frontend dengan REST API",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "consume REST api dari backend laravel, sebagian api nya juga aku yg bikin"
+        },
+        {
+          "requirement": "Terbiasa menggunakan Tailwind CSS",
+          "type": "optional",
+          "verdict": "partial",
+          "evidence": "belajar tailwind dari project ini"
+        },
+        {
+          "requirement": "Pernah menulis automated test (Jest, Vitest, atau Playwright)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "unit testing w/ Vitest utk composables & store"
+        },
+        {
+          "requirement": "Memahami dasar aksesibilitas web (a11y)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "name": "Rina Wulandari",
+      "job_id": "hr-generalist",
+      "job": "HR Generalist",
+      "score": 100,
+      "summary": "Kandidat memiliki kecocokan yang sangat baik dan memenuhi seluruh persyaratan yang ditentukan, termasuk pengalaman lebih dari 6 tahun sebagai HR Generalist, pemahaman regulasi ketenagakerjaan, serta kepemilikan sertifikasi BNSP dan kemampuan bahasa Inggris yang kuat.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:22.706Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 2 tahun pengalaman di bidang HR",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "HR Generalist dengan pengalaman lebih dari 6 tahun di industri manufaktur dan logistik."
+        },
+        {
+          "requirement": "Pernah menangani proses rekrutmen end-to-end (sourcing hingga offering)",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Menangani rekrutmen end-to-end: membuat job posting, sourcing (job portal & LinkedIn), screening CV, interview, psikotes, hingga offering dan onboarding, dengan sekitar 60 karyawan baru per tahun."
+        },
+        {
+          "requirement": "Memahami regulasi ketenagakerjaan Indonesia (UU Ketenagakerjaan/Cipta Kerja, BPJS)",
+          "type": "must",
+          "verdict": "met",
+          "evidence": "Menyusun PKWT dan PKWTT sesuai UU Cipta Kerja dan PP 35/2021."
+        },
+        {
+          "requirement": "Berpengalaman menggunakan aplikasi HRIS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Mengelola data karyawan, cuti, dan input payroll di aplikasi HRIS perusahaan."
+        },
+        {
+          "requirement": "Memiliki sertifikasi HR (misalnya BNSP)",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Sertifikasi Kompetensi BNSP bidang Manajemen Sumber Daya Manusia (2023)"
+        },
+        {
+          "requirement": "Mampu berkomunikasi dalam Bahasa Inggris",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Inggris (aktif, TOEIC 785)"
+        }
+      ]
+    },
+    {
+      "name": "Andre Wijaya",
+      "job_id": "hr-generalist",
+      "job": "HR Generalist",
+      "score": 34,
+      "summary": "Kandidat merupakan lulusan baru S1 Psikologi dengan pengalaman magang singkat sebagai HR Intern. Kandidat belum memenuhi syarat pengalaman kerja minimal 2 tahun dan belum menangani rekrutmen secara end-to-end secara mandiri.",
+      "analysis_status": "success",
+      "analyzedAt": "2026-12-02T04:53:24.407Z",
+      "requirements": [
+        {
+          "requirement": "Minimal 2 tahun pengalaman di bidang HR",
+          "type": "must",
+          "verdict": "not_met",
+          "evidence": "Fresh graduate Psikologi dengan minat besar di bidang talent acquisition dan people development."
+        },
+        {
+          "requirement": "Pernah menangani proses rekrutmen end-to-end (sourcing hingga offering)",
+          "type": "must",
+          "verdict": "partial",
+          "evidence": "Membantu screening CV untuk posisi staf toko dan menjadwalkan interview kandidat."
+        },
+        {
+          "requirement": "Memahami regulasi ketenagakerjaan Indonesia (UU Ketenagakerjaan/Cipta Kerja, BPJS)",
+          "type": "must",
+          "verdict": "partial",
+          "evidence": "Webinar \"Dasar-Dasar Hukum Ketenagakerjaan dan BPJS untuk HR Pemula\" (2025)"
+        },
+        {
+          "requirement": "Berpengalaman menggunakan aplikasi HRIS",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Menginput data karyawan baru ke aplikasi HRIS perusahaan."
+        },
+        {
+          "requirement": "Memiliki sertifikasi HR (misalnya BNSP)",
+          "type": "optional",
+          "verdict": "not_met",
+          "evidence": ""
+        },
+        {
+          "requirement": "Mampu berkomunikasi dalam Bahasa Inggris",
+          "type": "optional",
+          "verdict": "met",
+          "evidence": "Bahasa Inggris: TOEFL ITP 560"
+        }
+      ]
+    }
+  ]
+}
